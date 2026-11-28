@@ -54,6 +54,9 @@ struct State {
     Program topCpu[NTOP], topRam[NTOP]; int nTopCpu, nTopRam;
     // sistema
     ULONGLONG uptimeSec;
+    // il NAS, se nelle impostazioni ce n'è uno: il nome da scrivere, che cosa dice la sua porta (1 risponde, 0 no, -1 non si sa
+    // ancora), lo stato da mostrare (NAS_...) e se in questo stato il tasto fa qualcosa
+    bool nas, nasCan; wchar_t nasName[24]; int nasUp, nasState;
 };
 
 // letture veloci, a ogni secondo, sul thread della finestra (metrics.cpp)
@@ -65,6 +68,17 @@ void SlowStop();
 void SlowCopy(State& s);                // porta nel pannello le ultime letture lente
 void SlowOnce();                        // un giro completo, subito (per --shot e --dump)
 void SlowGpuOff();                      // il driver video è cambiato: la libreria NVIDIA non si chiama più fino al riavvio
+// il NAS (nas.cpp): facoltativo, c'è solo se le impostazioni hanno una riga nas_host
+enum { NAS_UNKNOWN, NAS_OFFLINE, NAS_ONLINE, NAS_STARTING, NAS_STOPPING, NAS_START_FAILED, NAS_STOP_FAILED };
+void NasSet(const char* key, const char* value);    // una riga nas_<key>=<value> delle impostazioni
+bool NasConfigured();
+bool NasCanWake();                      // c'è il MAC: si può accendere
+bool NasCanStop();                      // ci sono nome ssh e comando: si può spegnere
+bool NasFast();                         // si aspetta che si accenda o si spenga: chiedere più spesso
+int NasProbe();                         // 1 se la sua porta risponde entro mezzo secondo; sul thread delle letture lente
+void NasTick(State& s);                 // a ogni secondo, sul thread della finestra: lo stato da mostrare
+bool NasTurnOn();                       // il pacchetto che lo accende
+bool NasTurnOff();                      // il comando che lo spegne, via ssh
 // il dialogo col processo dei sensori, l'unico con i diritti di amministratore (sensors.cpp)
 void SensorsInit();
 void SensorsExchange(State& s);         // una volta al secondo, dopo le letture
@@ -162,8 +176,8 @@ enum { NICONSEG = sizeof(kIconSegs) / sizeof(kIconSegs[0]) };
 enum { PANEL_W = 514, HEADER_H = 32, BTN_W = 28, NBTN = 4 };                         // misure in unità (96 per pollice)
 enum { BTN_FIT, BTN_CORNER, BTN_PIN, BTN_HIDE };                                     // i quattro bottoni della testata, da sinistra
 inline float BtnX(float panelW, int k) { return panelW - 4 - BTN_W * NBTN + k * BTN_W; }
-// quello che il mouse sta facendo: il bottone della testata sotto il mouse (-1 nessuno), la riga di Top CPU o Top RAM sotto il mouse
-// (il suo RG_, 0 nessuna), la scelta dell'angolo aperta e la sua freccia sotto il mouse (-1 nessuna), il secondo dei grafici sotto
+// quello che il mouse sta facendo: il bottone della testata sotto il mouse (-1 nessuno), la riga di Top CPU o Top RAM o il tasto
+// del NAS sotto il mouse (il suo RG_, 0 nessuno), la scelta dell'angolo aperta e la sua freccia sotto il mouse (-1 nessuna), il secondo dei grafici sotto
 // il mouse (la sua posizione nel minuto + 1, 0 nessuno)
 struct Ui { int hot; bool pinned; int hotRegion; bool picker; int hotArrow; int cross; };
 // la scelta dell'angolo: una tessera di due caselle per due sotto il bottone, 0 alto sx, 1 alto dx, 2 basso sx, 3 basso dx
@@ -176,7 +190,7 @@ inline float PickerX(float panelW)
 inline void PickerCell(float panelW, int k, float& x, float& y) { x = PickerX(panelW) + PICK_PAD + (float)((k & 1) * PICK_CELL); y = (float)(HEADER_H + PICK_PAD + (k >> 1) * PICK_CELL); }
 float PanelHeight(const State& s);                                                   // quanto è alto il contenuto
 // le zone del pannello che hanno un tooltip o un menu, nelle stesse unità del disegno
-enum { RG_POWER = 1, RG_CPU_TEMP, RG_CORES, RG_RAM, RG_GPU, RG_BTN = 10, RG_TOPCPU = 100, RG_TOPRAM = 200 };
+enum { RG_POWER = 1, RG_CPU_TEMP, RG_CORES, RG_RAM, RG_GPU, RG_NAS, RG_BTN = 10, RG_TOPCPU = 100, RG_TOPRAM = 200 };
 struct Region { int id; float x, y, w, h; };
 int PanelRegions(const State& s, float W, Region* out, int cap);
 float PanelFitWidth(const State& s);                                                 // la larghezza più stretta in cui niente è tagliato
@@ -195,7 +209,8 @@ enum { WM_TRAY = WM_APP + 1, WM_MENU_CLOSED, WM_GPU_CHANGED };                  
 enum { ID_SHOW = 1, ID_DARK, ID_LIGHT, ID_FOLLOW, ID_TOPMOST, ID_AUTOSTART, ID_EXIT, ID_APPEARANCE,
        ID_CORNER = 10,                                                               // + 0..3: alto sx, alto dx, basso sx, basso dx
        ID_P_OPEN = 20, ID_P_PROPS, ID_P_END, ID_P_SEARCH,                            // il menu di un programma di Top CPU o Top RAM
-       ID_ACCENT = 30, ID_OPACITY = 40, ID_DENSITY = 50 };                           // + la scelta, dalla finestra Aspetto
+       ID_ACCENT = 30, ID_OPACITY = 40, ID_DENSITY = 50,                             // + la scelta, dalla finestra Aspetto
+       ID_NAS_ON = 60, ID_NAS_OFF };
 enum { MI_ITEM, MI_SEP, MI_HEAD };                                                   // una voce, una riga di separazione, un titolo che non si sceglie
 struct MenuItem { int kind, id; bool checked; wchar_t text[40]; };
 struct Menu {

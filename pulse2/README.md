@@ -48,6 +48,9 @@ programs instead of processes) with Direct2D rendered by the CPU, on an opaque b
   tells Pulse 2 that a display adapter went or came: from that moment the library is not called, and five seconds after
   the last notice Pulse 2 starts again by itself, as Pulse 1.x does. A crashing call is caught anyway (`__try`) and
   turns the GPU readings off instead of taking the process down.
+- **A NAS, if there is one**: a row under the drives with its name, whether it is on, and a power button; the same
+  command is in the tray menu. Nothing of it exists until the settings have a `nas_host` line: no row, no menu entry,
+  no connection ever opened. See [The NAS](#the-nas).
 - **Drawing only when someone can see it**: hidden in the tray, with the session locked or the display off, Pulse 2
   keeps reading, so the last minute is there when it comes back, but draws nothing.
 - **Tooltips** for the cores, the memory, the GPU, the power estimate, the header buttons and each program row, and the
@@ -84,6 +87,35 @@ Checked on the reference PC on 27/11/2026, next to the installed Pulse:
   seconds after they stopped, the system's profiling interval went back to 1 ms, and the installed Pulse kept its own
   session. The sensors process had 10 MB of private memory and used 0.23 s of CPU in 45 s.
 
+## The NAS
+
+For a NAS that is not on all day. It is configured by hand, with lines added to `%APPDATA%\Pulse2\settings.txt`, read
+when Pulse 2 starts. Pulse 2 never authors them: when it saves its own lines it copies these back from the file as
+they are. The address, the MAC and the command live only in that file.
+
+| Line | |
+|---|---|
+| `nas_host=<address or name>` | who to ask whether it is on. The only line that is needed |
+| `nas_name=NAS` | the name written in the panel |
+| `nas_port=445` | the port to ask (445, the shared folders, when the line is missing) |
+| `nas_mac=AA:BB:CC:DD:EE:FF` | to turn it on. Without it the button does nothing when the NAS is off |
+| `nas_broadcast=<address>` | where the wake packet goes (255.255.255.255 when the line is missing) |
+| `nas_ssh=<host in ~/.ssh/config>` and `nas_off=<command>` | to turn it off. Without them the button does nothing when the NAS is on |
+
+- **On or off**: a connection to the port, which must succeed within half a second, every ten seconds; every two while
+  Pulse 2 waits for it to turn on or off.
+- **Turning it on** sends the Wake-on-LAN packet three times, from the network adapter that reaches the NAS, and waits
+  up to three minutes for the port to answer.
+- **Turning it off** asks first, then runs Windows' own `ssh.exe` (from `System32\OpenSSH`, not from the `PATH`) with
+  the command of `nas_off` as one argument, with no window and in batch mode: it never asks for a password, so the key
+  and the right to shut down must already be in place on the NAS. The shutdown has worked when the NAS stops answering,
+  whatever ssh returns; if it still answers after a minute the row says so.
+
+Checked on the reference PC on 28/11/2026 against a stand-in on the PC itself, a port that opens and closes and a
+receiver for the wake packet: the row follows the port, the three packets arrive as they should (102 bytes, six `FF`
+and the MAC sixteen times), a second click while waiting sends nothing, the lines of the settings survive a save.
+**Not checked yet: a real NAS, and turning one off.**
+
 ## What is missing
 
 - The Scheduled Task that starts the sensors process elevated at logon: for now it is started by hand.
@@ -106,6 +138,8 @@ Checked on the reference PC on 27/11/2026, next to the installed Pulse:
 | `--bench <n>` | draw n frames in a row with the same made-up data and log the CPU each one cost |
 | `--accent <0..4>`, `--opacity <0..2>`, `--density <0..1>` | the choices of the Appearance window, instead of the saved ones |
 | `--after <pid>` | wait for that Pulse 2 to exit before starting: added by Pulse 2 when it restarts itself |
+| `--settings <file>` | another settings file instead of `%APPDATA%\Pulse2\settings.txt`: a test copy with its own settings, without the single instance |
+| `--demo-nas <1..6>` | with `--shot`: the NAS row in that state (off, on, turning on, turning off, did not turn on, did not turn off) |
 | `--test-hover` | for tests that send mouse messages to the window: what a move lights stays lit although the real mouse is elsewhere |
 | `--dump <file.txt>` | read for a second and write the readings, the regions and their tooltips as text |
 

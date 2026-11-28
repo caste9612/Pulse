@@ -17,6 +17,7 @@ struct SlowData {
     wchar_t adapter[16], localIp[48], publicIp[48]; float pingMs;
     Drive drives[MAXDRIVE]; int ndrive;
     Program topCpu[NTOP], topRam[NTOP]; int nTopCpu, nTopRam;
+    int nasUp;                           // la porta del NAS: 1 risponde, 0 no, -1 non ancora chiesto
 };
 static SlowData g_data;                  // quello che il pannello copia
 static CRITICAL_SECTION g_lock;
@@ -365,6 +366,8 @@ static DWORD WINAPI SlowThread(void*)
             Publish(); ReadPing(g_work); Publish();
         }
         if (tick % 30 == 0) { ReadDrives(g_work); Publish(); }
+        // il NAS, se ce n'è uno: ogni dieci secondi, ogni due mentre si aspetta che si accenda o si spenga
+        if (NasConfigured() && (tick % 10 == 0 || (NasFast() && tick % 2 == 0))) { g_work.nasUp = NasProbe(); Publish(); }
         // ogni dieci minuti; finché non c'è, un tentativo al minuto
         if (!noPublicIp && (tick % 600 == 3 || (!g_work.publicIp[0] && tick % 60 == 3))) { ReadPublicIp(g_work); Publish(); }
         if (WaitForSingleObject(g_stop, 1000) != WAIT_TIMEOUT) break;
@@ -376,7 +379,7 @@ static DWORD WINAPI SlowThread(void*)
 void SlowStart()
 {
     InitializeCriticalSection(&g_lock);
-    g_work.pingMs = g_work.gpuTemp = g_work.gpuWatt = NONE; g_data = g_work;
+    g_work.pingMs = g_work.gpuTemp = g_work.gpuWatt = NONE; g_work.nasUp = -1; g_data = g_work;
     g_stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     g_thread = CreateThread(nullptr, 0, SlowThread, nullptr, 0, nullptr);
 }
@@ -387,7 +390,7 @@ void SlowStop()
 }
 void SlowOnce()
 {
-    static bool init; if (!init) { InitializeCriticalSection(&g_lock); g_work.pingMs = g_work.gpuTemp = g_work.gpuWatt = NONE; init = true; }
+    static bool init; if (!init) { InitializeCriticalSection(&g_lock); g_work.pingMs = g_work.gpuTemp = g_work.gpuWatt = NONE; g_work.nasUp = -1; init = true; }
     ReadPrograms(g_work); ReadGpu(g_work); ReadClock(g_work); ReadAdapter(g_work); ReadPing(g_work); ReadDrives(g_work); Publish();
 }
 void SlowCopy(State& s)
@@ -396,7 +399,7 @@ void SlowCopy(State& s)
     const SlowData& d = g_data;
     s.gpuOk = d.gpuOk; s.gpu = d.gpu; s.gpuTemp = d.gpuTemp; s.gpuWatt = d.gpuWatt; s.vramUsed = d.vramUsed; s.vramTotal = d.vramTotal;
     s.gpuClock = d.gpuClock; s.gpuMemClock = d.gpuMemClock; lstrcpynW(s.gpuName, d.gpuName, 64);
-    s.cpuGhz = d.cpuGhz; s.clockKind = d.clockKind; s.pingMs = d.pingMs;
+    s.cpuGhz = d.cpuGhz; s.clockKind = d.clockKind; s.pingMs = d.pingMs; s.nasUp = d.nasUp;
     lstrcpynW(s.adapter, d.adapter, 16); lstrcpynW(s.localIp, d.localIp, 48); lstrcpynW(s.publicIp, d.publicIp, 48);
     CopyMemory(s.drives, d.drives, sizeof(d.drives)); s.ndrive = d.ndrive;
     CopyMemory(s.topCpu, d.topCpu, sizeof(d.topCpu)); s.nTopCpu = d.nTopCpu; CopyMemory(s.topRam, d.topRam, sizeof(d.topRam)); s.nTopRam = d.nTopRam;

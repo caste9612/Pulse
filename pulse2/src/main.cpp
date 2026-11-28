@@ -13,6 +13,10 @@
 //   --bench <n>         disegna n fotogrammi di fila con dati finti sempre uguali e scrive nel log quanta CPU è costato ognuno
 //   --accent <0..4>, --opacity <0..2>, --density <0..1>   le scelte della finestra Aspetto, al posto di quelle salvate
 //   --after <pid>       una ripartenza: aspetta che quel Pulse 2 sia uscito (lo aggiunge Pulse 2 quando riparte da solo)
+//   --settings <file>   un altro file di impostazioni, al posto di %APPDATA%\Pulse2\settings.txt: una copia di prova con le sue,
+//                       senza istanza unica
+//   --demo-nas <1..6>   con --shot: la riga del NAS in quello stato (1 spento, 2 acceso, 3 in accensione, 4 in spegnimento,
+//                       5 non si è acceso, 6 non si è spento), senza che ce ne sia uno
 //   --test-hover        per le prove fatte mandando messaggi alla finestra: quello che un movimento del mouse accende resta acceso
 //                       anche se il mouse vero è altrove
 #include "app.h"
@@ -31,10 +35,12 @@ static HWND g_hwnd;
 static HINSTANCE g_inst;
 static int g_seconds; static unsigned g_ticks;
 static bool g_nosave, g_noact, g_demoUi, g_demoData, g_testHover;
+static int g_demoNas;
+static wchar_t g_settingsFile[MAX_PATH];                                              // --settings: vuoto = quello di sempre
 static int g_shotDpi = 96, g_shotAgo = -1;
 static bool g_locked, g_displayOff;                                                  // a schermo bloccato o spento non si disegna
 static const GUID kDisplayState = { 0x6fe69556, 0x704a, 0x47a0, { 0x8f, 0x24, 0xc2, 0x8d, 0x93, 0x6f, 0xda, 0x47 } };   // GUID_CONSOLE_DISPLAY_STATE
-static int g_pressed = -1, g_pressedArrow = -1; static bool g_tracking;
+static int g_pressed = -1, g_pressedArrow = -1; static bool g_tracking, g_pressedNas;
 static float g_minW = 420; static int g_minDrives = -1;
 static UINT g_msgTaskbar, g_msgShow;
 enum { TIMER_TICK = 1, TIMER_TIP, TIMER_GPU };
@@ -98,22 +104,27 @@ static Settings g_set = { false, 0, 0, PANEL_W, true, true, 0, 0, 0, 0 };
 
 static bool SettingsPath(wchar_t* path, bool create)
 {
+    if (g_settingsFile[0]) { lstrcpynW(path, g_settingsFile, MAX_PATH); return true; }
     DWORD n = GetEnvironmentVariableW(L"APPDATA", path, MAX_PATH - 32); if (!n || n > MAX_PATH - 32) return false;
     lstrcatW(path, L"\\Pulse2"); if (create) CreateDirectoryW(path, nullptr);
     lstrcatW(path, L"\\settings.txt"); return true;
 }
 static void SettingsLoad()
 {
-    wchar_t path[MAX_PATH]; char buf[512]; DWORD got = 0;
+    wchar_t path[MAX_PATH]; static char buf[4096]; DWORD got = 0;
     if (g_nosave || !SettingsPath(path, false)) return;
     HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (f == INVALID_HANDLE_VALUE) return;
     ReadFile(f, buf, sizeof(buf) - 1, &got, nullptr); CloseHandle(f); buf[got] = 0;
-    for (const char* p = buf; *p;) {
-        char key[16]; int k = 0; while (*p && *p != '=' && *p != '\n' && k < 15) key[k++] = *p++; key[k] = 0;
-        int v = 0; bool neg = false;
-        if (*p == '=') { p++; if (*p == '-') { neg = true; p++; } while (*p >= '0' && *p <= '9') v = v * 10 + (*p++ - '0'); if (neg) v = -v; }
-        while (*p && *p != '\n') p++; if (*p) p++;
+    for (char* p = buf; *p;) {                                                       // una riga alla volta: chiave=valore
+        char* key = p; while (*p && *p != '\n') p++; if (*p) *p++ = 0;
+        const int len = lstrlenA(key); if (len && key[len - 1] == '\r') key[len - 1] = 0;
+        char* val = key; while (*val && *val != '=') val++; if (!*val) continue;
+        *val++ = 0;
+        // le righe del NAS le scrive l'utente e hanno un testo per valore: le legge nas.cpp
+        if (key[0] == 'n' && key[1] == 'a' && key[2] == 's' && key[3] == '_') { NasSet(key + 4, val); continue; }
+        const bool neg = *val == '-'; int v = 0; for (const char* c = val + (neg ? 1 : 0); *c >= '0' && *c <= '9'; c++) v = v * 10 + (*c - '0');
+        if (neg) v = -v;
         if (!lstrcmpA(key, "left")) { g_set.left = v; g_set.have = true; } else if (!lstrcmpA(key, "top")) g_set.top = v;
         else if (!lstrcmpA(key, "width")) g_set.width = v; else if (!lstrcmpA(key, "visible")) g_set.visible = v != 0;
         else if (!lstrcmpA(key, "topmost")) g_set.topmost = v != 0; else if (!lstrcmpA(key, "theme")) g_set.theme = v;
@@ -128,11 +139,21 @@ static void SettingsLoad()
 }
 static void SettingsSave()
 {
-    wchar_t path[MAX_PATH]; char buf[256];
+    wchar_t path[MAX_PATH]; static char buf[4096], old[4096]; DWORD got = 0;
     if (g_nosave || !g_hwnd || !SettingsPath(path, true)) return;
+    // le righe del NAS non sono di Pulse 2: si rileggono dal file e si rimettono com'erano, anche se cambiate mentre girava
+    HANDLE was = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (was != INVALID_HANDLE_VALUE) { ReadFile(was, old, sizeof(old) - 1, &got, nullptr); CloseHandle(was); }
+    old[got] = 0;
     RECT rc; GetWindowRect(g_hwnd, &rc); g_set.left = rc.left; g_set.top = rc.top;
     int n = wsprintfA(buf, "left=%d\ntop=%d\nwidth=%d\nvisible=%d\ntopmost=%d\ntheme=%d\naccent=%d\nopacity=%d\ndensity=%d\n",
                       g_set.left, g_set.top, g_set.width, g_set.visible, g_set.topmost, g_set.theme, g_set.accent, g_set.opacity, g_set.density);
+    for (const char* p = old; *p;) {
+        const char* line = p; while (*p && *p != '\n') p++;
+        int len = (int)(p - line); if (*p) p++;
+        if (len && line[len - 1] == '\r') len--;
+        if (len > 4 && line[0] == 'n' && line[1] == 'a' && line[2] == 's' && line[3] == '_' && n + len + 2 < (int)sizeof(buf)) { CopyMemory(buf + n, line, len); n += len; buf[n++] = '\n'; }
+    }
     HANDLE f = CreateFileW(path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (f == INVALID_HANDLE_VALUE) return;
     DWORD w; WriteFile(f, buf, n, &w, nullptr); CloseHandle(f);
@@ -281,6 +302,16 @@ static void TipText(int region, Lb& b)
         } else b.t(L"Used ").f1(s.ramUsed).t(L" GB, available ").f1(s.ramAvail).t(L" GB.");
         if (s.commitLimit > 0) b.t(L"\nCommitted ").f1(s.commit).t(L" of ").f1(s.commitLimit).t(L" GB: what programs have asked for, against the limit of RAM plus page file.");
         if (s.pageTotal > 0) b.t(L"\nPage file: ").f2(s.pageUsed).t(L" GB in use of ").f1(s.pageTotal).t(L" GB."); else b.t(L"\nNo page file.");
+        return;
+    case RG_NAS:
+        switch (s.nasState) {
+        case NAS_ONLINE: if (NasCanStop()) b.t(L"Turn off ").t(s.nasName).t(L" (asks first)"); else b.t(s.nasName).t(L" is on. To turn it off from here, add nas_ssh and nas_off to the settings."); break;
+        case NAS_OFFLINE: if (NasCanWake()) b.t(L"Turn on ").t(s.nasName); else b.t(s.nasName).t(L" is off. To turn it on from here, add nas_mac to the settings."); break;
+        case NAS_STARTING: b.t(L"Wake sent: waiting for ").t(s.nasName).t(L" to answer, up to three minutes."); break;
+        case NAS_STOPPING: b.t(L"Shutdown sent: waiting for ").t(s.nasName).t(L" to stop answering."); break;
+        case NAS_START_FAILED: b.t(s.nasName).t(L" did not answer within three minutes of the wake.\nClick to try again."); break;
+        case NAS_STOP_FAILED: b.t(s.nasName).t(L" still answers a minute after the shutdown command.\nClick to try again."); break;
+        }
         return;
     case RG_GPU:
         if (!s.gpuOk) { b.t(L"No graphics card read: this build reads NVIDIA cards only."); return; }
@@ -431,6 +462,28 @@ void AppearanceGet(Appearance& a)
     a.swatch[NACCENT - 1] = WindowsAccent();
 }
 
+// ---- il NAS: accendere e spegnere (nas.cpp). Spegnere chiede prima, come terminare un programma ----
+static void NasShow(HWND hwnd) { NasTick(g_state); InvalidateRect(hwnd, nullptr, FALSE); }
+static void NasOn(HWND hwnd)
+{
+    if (NasTurnOn()) NasShow(hwnd);
+}
+static void NasOff(HWND hwnd)
+{
+    if (!NasCanStop()) return;
+    Lb q; q.t(L"Turn off ").t(g_state.nasName).t(L"?\nFiles open on its drives will be closed.");
+    if (MessageBoxW(hwnd, q.s, L"Confirm", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_TOPMOST) != IDYES) return;
+    if (NasTurnOff()) NasShow(hwnd);
+    else MessageBoxW(hwnd, L"Couldn't start ssh to turn it off.", L"Error", MB_OK | MB_ICONERROR | MB_TOPMOST);
+}
+static void NasClick(HWND hwnd)                                                       // il tasto della riga: fa quello che in questo stato ha senso
+{
+    switch (g_state.nasState) {
+    case NAS_ONLINE: case NAS_STOP_FAILED: NasOff(hwnd); break;
+    case NAS_OFFLINE: case NAS_START_FAILED: NasOn(hwnd); break;
+    }
+}
+
 // ---- il driver della scheda video è cambiato ----
 // Un aggiornamento del driver (anche da Windows Update), un reset dopo un blocco, una scheda tolta: Windows avvisa che un adattatore
 // video è sparito o comparso. La libreria NVIDIA resta legata al driver con cui è stata aperta, e chiamarla dopo può far cadere il
@@ -508,6 +561,11 @@ static void TrayMenu(HWND hwnd, int x, int y)
     m.add(MI_ITEM, ID_FOLLOW, L"Follow Windows", g_set.theme == 2).add(MI_SEP);
     m.add(MI_ITEM, ID_APPEARANCE, L"Appearance...");
     m.add(MI_ITEM, ID_TOPMOST, L"Always on top", g_set.topmost).add(MI_ITEM, ID_AUTOSTART, L"Start with Windows", Autostart()).add(MI_SEP);
+    if (g_state.nas) {                                                               // il NAS anche da qui: serve col pannello nascosto
+        const int st = g_state.nasState; Sb t;
+        if (st == NAS_STARTING || st == NAS_STOPPING) m.add(MI_HEAD, 0, t.t(g_state.nasName).t(st == NAS_STARTING ? L": starting" : L": turning off").s).add(MI_SEP);
+        else if (g_state.nasCan) m.add(MI_ITEM, st == NAS_ONLINE || st == NAS_STOP_FAILED ? ID_NAS_OFF : ID_NAS_ON, t.t(st == NAS_ONLINE || st == NAS_STOP_FAILED ? L"Turn off " : L"Turn on ").t(g_state.nasName).s).add(MI_SEP);
+    }
     m.add(MI_ITEM, ID_EXIT, L"Exit");
     POINT at = { x, y }; MenuOpen(m, at);
 }
@@ -527,6 +585,8 @@ static void Command(HWND hwnd, int id)
     case ID_AUTOSTART: SetAutostart(!Autostart()); break;
     case ID_EXIT: DestroyWindow(hwnd); break;
     case ID_APPEARANCE: AppearanceOpen(); break;
+    case ID_NAS_ON: NasOn(hwnd); break;
+    case ID_NAS_OFF: NasOff(hwnd); break;
     case ID_P_OPEN: case ID_P_PROPS: case ID_P_END: case ID_P_SEARCH: ProgramCommand(hwnd, id); break;
     default:
         if (id >= ID_CORNER && id < ID_CORNER + 4) MoveToCorner(hwnd, (id - ID_CORNER) & 1, (id - ID_CORNER) >= 2);
@@ -565,7 +625,8 @@ static int ArrowAt(HWND hwnd, int px, int py)
 static void SetHover(HWND hwnd, int button, int region, int arrow, int cross)
 {
     if (MenuIsOpen()) return;                                                        // finché il suo menu è aperto, la riga del programma resta evidenziata
-    if (region < RG_TOPCPU || !ProgramOf(region) || arrow >= 0) region = 0;         // si evidenziano solo le righe che hanno un programma
+    // si evidenziano solo le righe che hanno un programma, e il tasto del NAS
+    if ((region != RG_NAS && (region < RG_TOPCPU || !ProgramOf(region))) || arrow >= 0) region = 0;
     if (arrow >= 0 || g_ui.picker) cross = 0;                                        // la scelta dell'angolo sta sopra i grafici
     if (button == g_ui.hot && region == g_ui.hotRegion && arrow == g_ui.hotArrow && cross == g_ui.cross) return;
     g_ui.hot = button; g_ui.hotRegion = region; g_ui.hotArrow = arrow; g_ui.cross = cross; InvalidateRect(hwnd, nullptr, FALSE);
@@ -619,7 +680,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         }
         if (wp == TIMER_GPU) { KillTimer(hwnd, TIMER_GPU); Restart(hwnd); return 0; }
-        MetricsTick(g_state); SlowCopy(g_state); SensorsExchange(g_state); FitHeight(hwnd);
+        MetricsTick(g_state); SlowCopy(g_state); SensorsExchange(g_state); NasTick(g_state); FitHeight(hwnd);
         static ULONGLONG minute; if (g_state.uptimeSec / 60 != minute) { minute = g_state.uptimeSec / 60; RegionsLayout(hwnd); }   // la riga della testata si allunga coi minuti
         // nascosto nel tray, a schermo bloccato o spento legge, così il minuto è pronto quando torna, ma non disegna
         if (IsWindowVisible(hwnd) && !g_locked && !g_displayOff) InvalidateRect(hwnd, nullptr, FALSE);
@@ -665,14 +726,17 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         int x = GET_X_LPARAM(lp), y = GET_Y_LPARAM(lp);
         TipMute(hwnd);
         g_pressedArrow = ArrowAt(hwnd, x, y); g_pressed = g_pressedArrow >= 0 ? -1 : ButtonAt(hwnd, x, y);
+        g_pressedNas = g_pressedArrow < 0 && g_pressed < 0 && RegionAt(hwnd, x, y) == RG_NAS;
         if (g_ui.picker && g_pressedArrow < 0 && g_pressed != BTN_CORNER) SetPicker(hwnd, false);   // un clic altrove chiude la scelta dell'angolo
-        if (g_pressed >= 0 || g_pressedArrow >= 0) SetCapture(hwnd);
+        if (g_pressed >= 0 || g_pressedArrow >= 0 || g_pressedNas) SetCapture(hwnd);
         return 0; }
     case WM_LBUTTONUP: {
         int x = GET_X_LPARAM(lp), y = GET_Y_LPARAM(lp), k = ButtonAt(hwnd, x, y), arrow = ArrowAt(hwnd, x, y), was = g_pressed, wasArrow = g_pressedArrow;
-        g_pressed = g_pressedArrow = -1; if (GetCapture() == hwnd) ReleaseCapture();
+        const bool wasNas = g_pressedNas;
+        g_pressed = g_pressedArrow = -1; g_pressedNas = false; if (GetCapture() == hwnd) ReleaseCapture();
         if (wasArrow >= 0) { if (arrow == wasArrow) { SetPicker(hwnd, false); MoveToCorner(hwnd, (arrow & 1) != 0, arrow >= 2); } }
         else if (k >= 0 && k == was) Button(hwnd, k);
+        else if (wasNas && RegionAt(hwnd, x, y) == RG_NAS) NasClick(hwnd);
         return 0; }
     case WM_TRAY:                                                                   // NOTIFYICON_VERSION_4: l'evento è nella parola bassa, il punto in wParam
         switch (LOWORD(lp)) {
@@ -747,6 +811,7 @@ static int Shot(const wchar_t* arg)
     wchar_t path[MAX_PATH]; ReadPath(arg, path);
     ReadOnce();
     if (g_demoData) BenchFill(g_state);                                             // i dati finti di --bench: grafici mossi anche a PC fermo
+    if (g_demoNas) { g_state.nas = true; lstrcpyW(g_state.nasName, L"NAS"); g_state.nasState = g_demoNas; g_state.nasCan = g_demoNas != NAS_STARTING && g_demoNas != NAS_STOPPING; }
     int w = (int)(g_set.width * g_shotDpi / 96.f + .5f), h = (int)(PanelHeight(g_state) * g_shotDpi / 96.f + .5f);
     BITMAPINFO bi = {}; bi.bmiHeader.biSize = sizeof(bi.bmiHeader); bi.bmiHeader.biWidth = w; bi.bmiHeader.biHeight = -h; bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32;
     void* bits = nullptr; HDC dc = CreateCompatibleDC(nullptr); HBITMAP bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
@@ -815,6 +880,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int)
     g_inst = inst; g_cmd = cmd;
     g_nosave = Find(cmd, L"--nosave") != nullptr; g_noact = Find(cmd, L"--noactivate") != nullptr; g_demoUi = Find(cmd, L"--demo-ui") != nullptr; g_demoData = Find(cmd, L"--demo-data") != nullptr;
     g_testHover = Find(cmd, L"--test-hover") != nullptr;
+    if (const wchar_t* p = Find(cmd, L"--settings")) ReadPath(p, g_settingsFile);
+    if (const wchar_t* p = Find(cmd, L"--demo-nas")) { g_demoNas = ReadInt(p); if (g_demoNas < NAS_OFFLINE || g_demoNas > NAS_STOP_FAILED) g_demoNas = 0; }
     bool tool = Find(cmd, L"--shot") || Find(cmd, L"--dump");
     if (tool) g_nosave = true;
 
@@ -823,7 +890,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int)
     }
     // un'istanza sola: la seconda dice alla prima di mostrarsi ed esce
     g_msgShow = RegisterWindowMessageW(L"Pulse2.Show");
-    if (!g_nosave) {
+    if (!g_nosave && !g_settingsFile[0]) {
         CreateMutexW(nullptr, TRUE, L"Pulse2.SingleInstance");
         if (GetLastError() == ERROR_ALREADY_EXISTS || GetLastError() == ERROR_ACCESS_DENIED) {
             if (HWND other = FindWindowW(L"Pulse2", nullptr)) PostMessageW(other, g_msgShow, 0, 0);
@@ -848,6 +915,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int)
     if (const wchar_t* p = Find(cmd, L"--dump")) return Dump(p);
 
     MetricsInit(g_state); SlowStart(); SensorsInit();
+    g_state.nasUp = -1; NasTick(g_state);                                           // se c'è un NAS la sua riga c'è dal primo fotogramma
     g_ui.pinned = g_set.topmost;
 
     WNDCLASSEXW wc = { sizeof(wc) };

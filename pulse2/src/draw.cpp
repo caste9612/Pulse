@@ -452,6 +452,25 @@ static void TopRows(float x, float y, float w, float rh, const Program* rows, in
     }
 }
 
+// Il NAS: una riga sotto i dischi, con le cartelle che stanno là. Un punto col colore dello stato, lo stato a parole, e in fondo il
+// tasto che lo accende o lo spegne: il segno di accensione, spento quando in quello stato non c'è niente da fare. Sulla riga c'è
+// solo il nome: l'indirizzo resta nelle impostazioni
+static void NasRow(float x, float y, float w, float rh, const State& s, bool hot)
+{
+    static const wchar_t* const text[] = { L"checking...", L"offline", L"online", L"starting...", L"turning off...", L"offline \x00B7 did not start", L"online \x00B7 did not turn off" };
+    static const float arc[22] = { 11.09f,4.82f, 12.45f,6.70f, 12.77f,9.00f, 11.98f,11.18f, 10.25f,12.74f, 8.00f,13.30f, 5.75f,12.74f, 4.02f,11.18f, 3.23f,9.00f, 3.55f,6.70f, 4.91f,4.82f };
+    static const float stem[4] = { 8, 3, 8, 8.2f };
+    const int st = s.nasState >= 0 && s.nasState <= NAS_STOP_FAILED ? s.nasState : NAS_UNKNOWN; const float mid = y + rh / 2;
+    const unsigned dot = st == NAS_ONLINE ? C_GPU : st == NAS_STARTING || st == NAS_STOPPING ? C_NET : st >= NAS_START_FAILED ? C_DSK : C_MUTED;
+    float nw = Text(F_TEXT, x, mid, s.nasName, C_TEXT2, false, 120); if (nw > 120) nw = 120;
+    const float dx = x + (nw + 10 > 30 ? nw + 10 : 30);                              // dove cominciano le barre dei dischi, se il nome ci sta
+    Smooth(true); g_br->SetColor(Col(dot)); g_rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(dx + 3, mid), 3, 3), g_br); Smooth(false);
+    Text(F_TEXT, dx + 12, mid, text[st], C_TEXT2);
+    const float bx = x + w - 16; const unsigned ink = !s.nasCan ? C_MUTED : hot ? C_TEXT : C_TEXT2;
+    if (hot && s.nasCan) R(bx - 3, y, 22, rh, C_TEXT, .09f);
+    Stroke(arc, 11, bx, mid - 8, 1.2f, ink, s.nasCan ? 1 : .6f); Stroke(stem, 2, bx, mid - 8, 1.2f, ink, s.nasCan ? 1 : .6f);
+}
+
 static void Uptime(Sb& b, ULONGLONG sec)
 {
     ULONGLONG d = sec / 86400, h = sec / 3600 % 24, m = sec / 60 % 60;
@@ -462,18 +481,20 @@ static void Uptime(Sb& b, ULONGLONG sec)
 }
 
 // ---- le misure del pannello: una sola definizione per disegno, parti fisse, zone e larghezza minima ----
+// le righe dell'elenco sotto i grafici: i dischi e, se ce n'è uno, il NAS
+static int ListRows(const State& s) { return s.ndrive + (s.nas ? 1 : 0); }
 // air: l'aria in più tra una metrica e la successiva; rowH: l'altezza di una riga negli elenchi (dischi, programmi); topH: quella
 // del riquadro di Top CPU e Top RAM. Con la densità comoda crescono, il testo no
 struct Layout { float X, GX, GW, RW, yCpu, yRam, yGpu, yNet, yDsk, yDrives, yTop, tw, air, rowH, topH; };
-static Layout Lay(float W, int ndrive)
+static Layout Lay(float W, int nrows)
 {
     Layout l; l.X = 12; l.GX = 192; l.GW = W - l.GX - 12; l.RW = W - 24;
     l.air = g_density ? 6.f : 0.f; l.rowH = g_density ? 20.f : 17.f; l.topH = 11 + NTOP * l.rowH + 7 + 2;
     l.yCpu = 36 + l.air / 2; l.yRam = l.yCpu + 63 + l.air; l.yGpu = l.yRam + 63 + l.air; l.yNet = l.yGpu + 63 + l.air; l.yDsk = l.yNet + 65 + l.air;
-    l.yDrives = l.yDsk + 56 + l.air; l.yTop = l.yDrives + (float)ndrive * l.rowH + 12 + l.air; l.tw = floorf((l.RW - 12) / 2);
+    l.yDrives = l.yDsk + 56 + l.air; l.yTop = l.yDrives + (float)nrows * l.rowH + 12 + l.air; l.tw = floorf((l.RW - 12) / 2);
     return l;
 }
-float PanelHeight(const State& s) { const Layout l = Lay(PANEL_W, s.ndrive); return l.yTop + l.topH + 12; }
+float PanelHeight(const State& s) { const Layout l = Lay(PANEL_W, ListRows(s)); return l.yTop + l.topH + 12; }
 
 // la larghezza più stretta in cui niente è tagliato, con ogni testo che cresce al suo più lungo (99 giorni di uptime, 999 W, due
 // indirizzi pieni): adattare a traffico basso o appena avviati non taglia niente dopo. La colonna del testo ci sta per costruzione
@@ -492,21 +513,22 @@ float PanelFitWidth(const State& s)
 int PanelRegions(const State& s, float W, Region* out, int cap)
 {
     if (!InitFactories()) return 0;
-    const Layout l = Lay(W, s.ndrive); int n = 0;
+    const Layout l = Lay(W, ListRows(s)); int n = 0;
     auto add = [&](int id, float x, float y, float w, float h) { if (n < cap && w > 0 && h > 0) { out[n].id = id; out[n].x = x; out[n].y = y; out[n].w = w; out[n].h = h; n++; } };
     for (int k = 0; k < NBTN; k++) add(RG_BTN + k, BtnX(W, k), 2, BTN_W, HEADER_H - 4);
     { Sb b; Uptime(b, s.uptimeSec); float px = 36 + TextW(F_NAME, L"PULSE") + 14 + TextW(F_TEXT, b.s) + 14; add(RG_POWER, px, 6, TextW(F_TEXT, L"PC ~999 W"), 20); }
     add(RG_CPU_TEMP, 124, l.yCpu, 60, 32); add(RG_CORES, l.X, l.yCpu + 34, 180, 20); add(RG_CORES, l.GX, l.yCpu + 34, l.GW, 16);
     add(RG_RAM, l.X, l.yRam + 34, 180, 20); add(RG_RAM, l.GX, l.yRam + 34, l.GW, 16);
     add(RG_GPU, 8, l.yGpu, 176, 54); add(RG_GPU, l.GX, l.yGpu + 34, l.GW, 16);
+    if (s.nas) add(RG_NAS, l.X + l.RW - 19, l.yDrives + s.ndrive * l.rowH, 22, l.rowH);   // il tasto in fondo alla riga
     for (int i = 0; i < NTOP; i++) { add(RG_TOPCPU + i, l.X + 1, l.yTop + 12 + i * l.rowH, l.tw - 2, l.rowH); add(RG_TOPRAM + i, l.X + l.RW - l.tw + 1, l.yTop + 12 + i * l.rowH, l.tw - 2, l.rowH); }
     return n;
 }
 
 // ---- le parti fisse: tutto quello che dipende solo da misura e tema ----
-static void DrawStatic(float W, float H, int ndrive)
+static void DrawStatic(float W, float H, int nrows)
 {
-    const Layout l = Lay(W, ndrive);
+    const Layout l = Lay(W, nrows);
     g_rt->SetTransform(D2D1::Matrix3x2F::Identity()); Smooth(false);
     g_rt->Clear(Col(C_BG));
     Frame(0, 0, W, H, C_LINE);
@@ -521,14 +543,14 @@ static void DrawStatic(float W, float H, int ndrive)
     LegendFrame(l.X, l.yTop, l.tw, l.topH, L"TOP CPU"); LegendFrame(l.X + l.RW - l.tw, l.yTop, l.tw, l.topH, L"TOP RAM");
 }
 // l'immagine delle parti fisse per questo bersaglio; se non si riesce a farla, le parti fisse si disegnano a ogni fotogramma
-static bool StaticReady(float W, float H, int ndrive)
+static bool StaticReady(float W, float H, int nrows)
 {
     if (g_static && g_staticW == W && g_staticH == H && g_staticTheme == g_theme) return true;
     Rel(g_static);
     ID2D1BitmapRenderTarget* crt = nullptr; D2D1_SIZE_F sz = D2D1::SizeF(W, H);
     if (FAILED(g_rt->CreateCompatibleRenderTarget(&sz, nullptr, nullptr, D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS_NONE, &crt))) return false;
     ID2D1RenderTarget* target = g_rt; g_rt = crt;
-    crt->BeginDraw(); crt->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE); DrawStatic(W, H, ndrive);
+    crt->BeginDraw(); crt->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE); DrawStatic(W, H, nrows);
     bool ok = SUCCEEDED(crt->EndDraw()) && SUCCEEDED(crt->GetBitmap(&g_static));
     g_rt = target; crt->Release();
     if (ok) { g_staticW = W; g_staticH = H; g_staticTheme = g_theme; }
@@ -553,7 +575,7 @@ static void DrawPicker(float W, int hot)
 // ---- la lettura di un secondo passato: col mouse su un grafico, una riga su tutti e cinque coi valori di quel secondo ----
 int GraphSecondAt(const State& s, float W, float x, float y)
 {
-    const Layout l = Lay(W, s.ndrive); const float lanes[5] = { l.yCpu, l.yRam, l.yGpu, l.yNet, l.yDsk };
+    const Layout l = Lay(W, ListRows(s)); const float lanes[5] = { l.yCpu, l.yRam, l.yGpu, l.yNet, l.yDsk };
     if (x < l.GX - 3 || x >= l.GX + l.GW + 3) return -1;
     for (int k = 0; k < 5; k++) {
         if (y < lanes[k] || y >= lanes[k] + 32) continue;
@@ -619,12 +641,12 @@ static void Cross(const State& s, const Layout& l, int i)
 
 static void DrawPanel(const State& s, const Ui& ui, float W, float H)
 {
-    const Layout l = Lay(W, s.ndrive); const float X = l.X, GX = l.GX, GW = l.GW, RW = l.RW, LH = 32;
+    const Layout l = Lay(W, ListRows(s)); const float X = l.X, GX = l.GX, GW = l.GW, RW = l.RW, LH = 32;
     g_stamp++;
     g_rt->SetTransform(D2D1::Matrix3x2F::Identity()); Smooth(false);
     ID2D1RenderTarget* target = g_rt;
-    if (StaticReady(W, H, s.ndrive)) target->DrawBitmap(g_static, D2D1::RectF(0, 0, W, H), 1, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
-    else DrawStatic(W, H, s.ndrive);
+    if (StaticReady(W, H, ListRows(s))) target->DrawBitmap(g_static, D2D1::RectF(0, 0, W, H), 1, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
+    else DrawStatic(W, H, ListRows(s));
 
     // testata: da quanto è acceso il PC, la stima del consumo; a destra i quattro bottoni
     float hx = 36 + TextW(F_NAME, L"PULSE") + 14;
@@ -703,6 +725,7 @@ static void DrawPanel(const State& s, const Ui& ui, float W, float H)
         // grigia finché c'è posto, nel rosso del disco da 80 % pieno in su: il rosso compare solo quando serve
         R(X + 30, floorf(mid - 2.5f), bw, 5, C_LINESOFT); R(X + 30, floorf(mid - 2.5f), floorf(bw * Clampf(used, 0, 1) + .5f), 5, used < kDriveFull ? C_MUTED : C_DSK);
     }
+    if (s.nas) NasRow(X, l.yDrives + s.ndrive * l.rowH, RW, l.rowH, s, ui.hotRegion == RG_NAS);
     TopRows(X, l.yTop, l.tw, l.rowH, s.topCpu, s.nTopCpu, true, ui.hotRegion >= RG_TOPCPU && ui.hotRegion < RG_TOPCPU + NTOP ? ui.hotRegion - RG_TOPCPU : -1);
     TopRows(X + RW - l.tw, l.yTop, l.tw, l.rowH, s.topRam, s.nTopRam, false, ui.hotRegion >= RG_TOPRAM && ui.hotRegion < RG_TOPRAM + NTOP ? ui.hotRegion - RG_TOPRAM : -1);
     if (ui.cross > 0 && ui.cross <= HIST) Cross(s, l, ui.cross - 1);
