@@ -48,9 +48,11 @@ programs instead of processes) with Direct2D rendered by the CPU, on an opaque b
   tells Pulse 2 that a display adapter went or came: from that moment the library is not called, and five seconds after
   the last notice Pulse 2 starts again by itself, as Pulse 1.x does. A crashing call is caught anyway (`__try`) and
   turns the GPU readings off instead of taking the process down.
-- **A NAS, if there is one**: a row under the drives with its name, whether it is on, and a power button; the same
-  command is in the tray menu. Nothing of it exists until the settings have a `nas_host` line: no row, no menu entry,
-  no connection ever opened. See [The NAS](#the-nas).
+- **A NAS, if there is one**: a row under the drives, made like theirs: its name, a dot in the colour of its state, the
+  same bar, the text in the same column, and a power button at the end; the same command is in the tray menu. The bar
+  says how full the NAS is when the settings name its folders, is empty when it is off, and fills or empties with the
+  time that passes while Pulse 2 waits for it to turn on or off. Nothing of it exists until the settings have a
+  `nas_host` line: no row, no menu entry, no connection ever opened. See [The NAS](#the-nas).
 - **Drawing only when someone can see it**: hidden in the tray, with the session locked or the display off, Pulse 2
   keeps reading, so the last minute is there when it comes back, but draws nothing.
 - **Tooltips** for the cores, the memory, the GPU, the power estimate, the header buttons and each program row, and the
@@ -101,9 +103,13 @@ they are. The address, the MAC and the command live only in that file.
 | `nas_mac=AA:BB:CC:DD:EE:FF` | to turn it on. Without it the button does nothing when the NAS is off |
 | `nas_broadcast=<address>` | where the wake packet goes (255.255.255.255 when the line is missing) |
 | `nas_ssh=<host in ~/.ssh/config>` and `nas_off=<command>` | to turn it off. Without them the button does nothing when the NAS is on |
+| `nas_path=S:\` or `nas_path=\\name\folder` | its folders whose space the row shows, up to four separated by `;` and added up (name one per volume). Without it the row says only `online` |
 
 - **On or off**: a connection to the port, which must succeed within half a second, every ten seconds; every two while
   Pulse 2 waits for it to turn on or off.
+- **How full**: the space of the folders of `nas_path`, read right after the port has answered, every thirty seconds
+  and never while waiting for it to turn off: asked of a NAS that is off, Windows would wait a long time. If one of the
+  folders cannot be read the row goes back to `online`: never a sum of only some of them.
 - **Turning it on** sends the Wake-on-LAN packet three times, from the network adapter that reaches the NAS, and waits
   up to three minutes for the port to answer.
 - **Turning it off** asks first, then runs Windows' own `ssh.exe` (from `System32\OpenSSH`, not from the `PATH`) with
@@ -121,8 +127,10 @@ and the MAC sixteen times), a second click while waiting sends nothing, the line
 Turning off was checked the same day with the stand-in port and harmless commands sent over ssh to a real NAS, which
 the row shows as online: a command refused there (`sudo: a password is required`) shows as not turned off a second
 after the click, with that line in the tooltip; a host ssh cannot find shows after the minute, with ssh's own line; a
-command that succeeds, with the port closing four seconds later, ends as off.
-**Not checked yet: a real NAS going off and coming back on.**
+command that succeeds, with the port closing four seconds later, ends as off. The space was checked with two local
+drives standing in for the folders (the row said 374 GB free of 1.4 TB, their sum according to Windows) and then with
+two network drives of a real NAS.
+**Not checked yet: a real NAS going off and coming back on, and a folder that stops answering while it is read.**
 
 ## What is missing
 

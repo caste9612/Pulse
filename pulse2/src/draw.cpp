@@ -452,23 +452,57 @@ static void TopRows(float x, float y, float w, float rh, const Program* rows, in
     }
 }
 
-// Il NAS: una riga sotto i dischi, con le cartelle che stanno là. Un punto col colore dello stato, lo stato a parole, e in fondo il
-// tasto che lo accende o lo spegne: il segno di accensione, spento quando in quello stato non c'è niente da fare. Sulla riga c'è
-// solo il nome: l'indirizzo resta nelle impostazioni
-static void NasRow(float x, float y, float w, float rh, const State& s, bool hot)
+// Il NAS: una riga sotto i dischi, fatta come le loro. Il nome dove loro hanno la lettera, un punto col colore dello stato, la
+// stessa barra e il testo nella stessa colonna; in fondo il tasto che lo accende o lo spegne, con la sua cornice (senza, e spento,
+// quando in quello stato non c'è niente da fare). La barra: da acceso dice quanto è pieno, se le impostazioni dicono quali cartelle
+// leggere, altrimenti è piena e verde; da spento è vuota; mentre si aspetta si riempie o si svuota col tempo che passa. Sulla riga
+// c'è solo il nome: l'indirizzo resta nelle impostazioni
+static const float kNasBtnW = 22;
+static bool NasHasSpace(const State& s, int st) { return s.nasTotalGb > 0 && (st == NAS_ONLINE || st == NAS_STOPPING); }
+static void NasClock(Sb& b, int sec) { b.i(sec / 60).c(L':').c((wchar_t)(L'0' + sec % 60 / 10)).c((wchar_t)(L'0' + sec % 10)); }
+// quanto chiede alla colonna del testo dei dischi: il testo più lungo che può comparire, più il posto del tasto. Così le barre non
+// cambiano lunghezza a ogni cambio di stato
+static float NasColumn(const State& s)
 {
-    static const wchar_t* const text[] = { L"checking...", L"offline", L"online", L"starting...", L"turning off...", L"offline \x00B7 did not start", L"online \x00B7 did not turn off" };
+    static float space;                                                              // il testo dello spazio più largo visto: resta anche da spento
+    if (s.nasTotalGb > 0) { Sb t; t.gb(s.nasFreeGb).t(L" free of ").gb(s.nasTotalGb); const float sw = TextW(F_MONO, t.s); if (sw > space) space = sw; }
+    const float w = TextW(F_MONO, L"turning off 0:00");
+    return (space > w ? space : w) + 8 + kNasBtnW;
+}
+// bw è la lunghezza delle barre dei dischi: quella del NAS finisce dove finiscono le loro
+static void NasRow(float x, float y, float w, float rh, const State& s, bool hot, float bw)
+{
     static const float arc[22] = { 11.09f,4.82f, 12.45f,6.70f, 12.77f,9.00f, 11.98f,11.18f, 10.25f,12.74f, 8.00f,13.30f, 5.75f,12.74f, 4.02f,11.18f, 3.23f,9.00f, 3.55f,6.70f, 4.91f,4.82f };
     static const float stem[4] = { 8, 3, 8, 8.2f };
     const int st = s.nasState >= 0 && s.nasState <= NAS_STOP_FAILED ? s.nasState : NAS_UNKNOWN; const float mid = y + rh / 2;
-    const unsigned dot = st == NAS_ONLINE ? C_GPU : st == NAS_STARTING || st == NAS_STOPPING ? C_NET : st >= NAS_START_FAILED ? C_DSK : C_MUTED;
+    const unsigned col = st == NAS_ONLINE ? C_GPU : st == NAS_STARTING || st == NAS_STOPPING ? C_NET : st >= NAS_START_FAILED ? C_DSK : C_MUTED;
+    const bool space = NasHasSpace(s, st);
     float nw = Text(F_TEXT, x, mid, s.nasName, C_TEXT2, false, 120); if (nw > 120) nw = 120;
-    const float dx = x + (nw + 10 > 30 ? nw + 10 : 30);                              // dove cominciano le barre dei dischi, se il nome ci sta
-    Smooth(true); g_br->SetColor(Col(dot)); g_rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(dx + 3, mid), 3, 3), g_br); Smooth(false);
-    Text(F_TEXT, dx + 12, mid, text[st], C_TEXT2);
-    const float bx = x + w - 16; const unsigned ink = !s.nasCan ? C_MUTED : hot ? C_TEXT : C_TEXT2;
-    if (hot && s.nasCan) R(bx - 3, y, 22, rh, C_TEXT, .09f);
-    Stroke(arc, 11, bx, mid - 8, 1.2f, ink, s.nasCan ? 1 : .6f); Stroke(stem, 2, bx, mid - 8, 1.2f, ink, s.nasCan ? 1 : .6f);
+    // il punto sta dove cominciano le barre dei dischi, se il nome ci sta; la barra viene dopo il punto
+    const float dx = x + (nw + 8 > 30 ? nw + 8 : 30), rx = dx + 11, rw = x + 30 + bw - rx, ry = floorf(mid - 2.5f);
+    Smooth(true); g_br->SetColor(Col(col)); g_rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(dx + 3, mid), 3, 3), g_br); Smooth(false);
+    float fill = 0, fa = 1; unsigned fc = col;
+    if (st == NAS_STARTING) fill = s.nasWait;
+    else if (st == NAS_STOPPING) fill = 1 - s.nasWait;
+    else if (space) { fill = 1 - s.nasFreeGb / s.nasTotalGb; fc = fill < kDriveFull ? C_MUTED : C_DSK; }      // come un disco
+    else if (st == NAS_ONLINE || st == NAS_STOP_FAILED) { fill = 1; fa = .55f; }
+    if (rw > 8) { R(rx, ry, rw, 5, C_LINESOFT); if (fill > 0) R(rx, ry, floorf(rw * Clampf(fill, 0, 1) + .5f), 5, fc, fa); }
+    // il tasto
+    const float bx = x + w - kNasBtnW; const unsigned ink = !s.nasCan ? C_MUTED : hot ? C_TEXT : C_TEXT2;
+    if (s.nasCan) { if (hot) R(bx, y + 1, kNasBtnW, rh - 2, C_TEXT, .09f); Frame(bx, y + 1, kNasBtnW, rh - 2, hot ? C_TEXT2 : C_LINE); }
+    Stroke(arc, 11, bx + 3, floorf(mid - 8), 1.2f, ink, s.nasCan ? 1 : .6f); Stroke(stem, 2, bx + 3, floorf(mid - 8), 1.2f, ink, s.nasCan ? 1 : .6f);
+    // il testo, nella colonna di quello dei dischi
+    Sb t;
+    switch (st) {
+    case NAS_ONLINE: if (space) t.gb(s.nasFreeGb).t(L" free of ").gb(s.nasTotalGb); else t.t(L"online"); break;
+    case NAS_OFFLINE: t.t(L"offline"); break;
+    case NAS_STARTING: t.t(L"starting "); NasClock(t, s.nasWaitSec); break;
+    case NAS_STOPPING: t.t(L"turning off "); NasClock(t, s.nasWaitSec); break;
+    case NAS_START_FAILED: t.t(L"did not start"); break;
+    case NAS_STOP_FAILED: t.t(L"did not turn off"); break;
+    default: t.t(L"checking"); break;
+    }
+    Text(F_MONO, bx - 8, mid, t.s, st >= NAS_START_FAILED ? C_DSK : C_TEXT2, true);
 }
 
 static void Uptime(Sb& b, ULONGLONG sec)
@@ -504,6 +538,7 @@ float PanelFitWidth(const State& s)
     float header = 36 + TextW(F_NAME, L"PULSE") + 14 + TextW(F_TEXT, L"uptime 99d 23h 59m") + 14 + TextW(F_TEXT, L"PC ~999 W") + 12 + BTN_W * NBTN + 4;
     float addr = TextW(F_L2, L"local 255.255.255.255 \x00B7 pub 255.255.255.255"), graph = 192 + (addr > 96 ? addr : 96) + 12;
     float dw = 0; for (int i = 0; i < s.ndrive; i++) { Sb b; b.gb(s.drives[i].freeGb).t(L" free of ").gb(s.drives[i].totalGb); float w = TextW(F_MONO, b.s); if (w > dw) dw = w; }
+    if (s.nas) { const float nw = NasColumn(s); if (nw > dw) dw = nw; }
     float drives = 12 + 30 + 60 + 8 + dw + 12, tops = 12 + 180 + 12 + 180 + 12;
     float w = header; if (graph > w) w = graph; if (drives > w) w = drives; if (tops > w) w = tops;
     return ceilf(w);
@@ -520,7 +555,7 @@ int PanelRegions(const State& s, float W, Region* out, int cap)
     add(RG_CPU_TEMP, 124, l.yCpu, 60, 32); add(RG_CORES, l.X, l.yCpu + 34, 180, 20); add(RG_CORES, l.GX, l.yCpu + 34, l.GW, 16);
     add(RG_RAM, l.X, l.yRam + 34, 180, 20); add(RG_RAM, l.GX, l.yRam + 34, l.GW, 16);
     add(RG_GPU, 8, l.yGpu, 176, 54); add(RG_GPU, l.GX, l.yGpu + 34, l.GW, 16);
-    if (s.nas) add(RG_NAS, l.X + l.RW - 19, l.yDrives + s.ndrive * l.rowH, 22, l.rowH);   // il tasto in fondo alla riga
+    if (s.nas) add(RG_NAS, l.X + l.RW - kNasBtnW, l.yDrives + s.ndrive * l.rowH, kNasBtnW, l.rowH);   // il tasto in fondo alla riga
     for (int i = 0; i < NTOP; i++) { add(RG_TOPCPU + i, l.X + 1, l.yTop + 12 + i * l.rowH, l.tw - 2, l.rowH); add(RG_TOPRAM + i, l.X + l.RW - l.tw + 1, l.yTop + 12 + i * l.rowH, l.tw - 2, l.rowH); }
     return n;
 }
@@ -717,6 +752,7 @@ static void DrawPanel(const State& s, const Ui& ui, float W, float H)
     y = l.yDrives;
     Sb dv[MAXDRIVE]; float dw = 0;
     for (int i = 0; i < s.ndrive; i++) { dv[i].gb(s.drives[i].freeGb).t(L" free of ").gb(s.drives[i].totalGb); float w = TextW(F_MONO, dv[i].s); if (w > dw) dw = w; }
+    if (s.nas) { const float nw = NasColumn(s); if (nw > dw) dw = nw; }              // il NAS sta nella stessa colonna, col suo tasto
     const float bw = floorf(RW - 30 - dw - 8);
     for (int i = 0; i < s.ndrive; i++) {
         float mid = y + i * l.rowH + l.rowH / 2, used = s.drives[i].totalGb > 0 ? 1 - s.drives[i].freeGb / s.drives[i].totalGb : 0;
@@ -725,7 +761,7 @@ static void DrawPanel(const State& s, const Ui& ui, float W, float H)
         // grigia finché c'è posto, nel rosso del disco da 80 % pieno in su: il rosso compare solo quando serve
         R(X + 30, floorf(mid - 2.5f), bw, 5, C_LINESOFT); R(X + 30, floorf(mid - 2.5f), floorf(bw * Clampf(used, 0, 1) + .5f), 5, used < kDriveFull ? C_MUTED : C_DSK);
     }
-    if (s.nas) NasRow(X, l.yDrives + s.ndrive * l.rowH, RW, l.rowH, s, ui.hotRegion == RG_NAS);
+    if (s.nas) NasRow(X, l.yDrives + s.ndrive * l.rowH, RW, l.rowH, s, ui.hotRegion == RG_NAS, bw);
     TopRows(X, l.yTop, l.tw, l.rowH, s.topCpu, s.nTopCpu, true, ui.hotRegion >= RG_TOPCPU && ui.hotRegion < RG_TOPCPU + NTOP ? ui.hotRegion - RG_TOPCPU : -1);
     TopRows(X + RW - l.tw, l.yTop, l.tw, l.rowH, s.topRam, s.nTopRam, false, ui.hotRegion >= RG_TOPRAM && ui.hotRegion < RG_TOPRAM + NTOP ? ui.hotRegion - RG_TOPRAM : -1);
     if (ui.cross > 0 && ui.cross <= HIST) Cross(s, l, ui.cross - 1);

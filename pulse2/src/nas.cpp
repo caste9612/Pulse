@@ -8,6 +8,8 @@
 //   nas_broadcast=<indirizzo>     a chi mandare il pacchetto che lo accende (facoltativo: 255.255.255.255)
 //   nas_ssh=<nome in ~/.ssh/config>   per spegnerlo, insieme a nas_off; senza, da qui non si spegne
 //   nas_off=<comando>             il comando che lo spegne, eseguito là così com'è
+//   nas_path=<cartella>[;<cartella>]   le sue cartelle di cui leggere lo spazio (un'unità di rete come S:\ o \\nome\cartella),
+//                                 fino a quattro, sommate; senza, la riga dice solo se è acceso
 //
 // Acceso o spento: una connessione alla porta, che deve riuscire entro mezzo secondo. La fa il thread delle letture lente ogni dieci
 // secondi, ogni due mentre si aspetta che si accenda o si spenga. Accendere: il pacchetto magico, tre volte. Spegnere: ssh.exe di
@@ -18,7 +20,8 @@
 #include <ws2tcpip.h>
 #include "app.h"
 
-struct NasConfig { wchar_t name[24]; char host[64], broadcast[64], ssh[64], off[160]; unsigned char mac[6]; bool hasMac; int port; };
+enum { NPATH = 4 };
+struct NasConfig { wchar_t name[24], path[NPATH][100]; char host[64], broadcast[64], ssh[64], off[160]; unsigned char mac[6]; bool hasMac; int port, npath; };
 static NasConfig g_cfg;
 static volatile LONG g_fast;                                                          // si aspetta un cambio: il thread chiede più spesso
 // quello che è stato chiesto e non è ancora successo (0 niente, NAS_STARTING, NAS_STOPPING), da quando, e com'è finita l'ultima
@@ -66,6 +69,19 @@ void NasSet(const char* key, const char* v)
         for (const char* c = v; *c && ok; c++) ok = *c != '"' && (unsigned char)*c >= 32;
         if (ok) lstrcpyA(g_cfg.off, v);
     }
+    // le cartelle, separate da punto e virgola: ognuna finisce con una barra, come la vuole GetDiskFreeSpaceEx
+    else if (!lstrcmpA(key, "path")) {
+        wchar_t w[512]; g_cfg.npath = 0;
+        if (!MultiByteToWideChar(CP_UTF8, 0, v, -1, w, 512)) return;
+        for (const wchar_t* p = w; *p && g_cfg.npath < NPATH; ) {
+            const wchar_t* e = p; while (*e && *e != L';') e++;
+            while (p < e && *p == L' ') p++;
+            const wchar_t* last = e; while (last > p && last[-1] == L' ') last--;
+            const int n = (int)(last - p);
+            if (n > 1 && n < 98) { wchar_t* d = g_cfg.path[g_cfg.npath++]; CopyMemory(d, p, n * sizeof(wchar_t)); d[n] = 0; if (d[n - 1] != L'\\') { d[n] = L'\\'; d[n + 1] = 0; } }
+            p = *e ? e + 1 : e;
+        }
+    }
 }
 bool NasConfigured() { return g_cfg.host[0] != 0; }
 bool NasCanWake() { return NasConfigured() && g_cfg.hasMac; }
@@ -97,6 +113,21 @@ int NasProbe()
     }
     freeaddrinfo(found);
     return up ? 1 : 0;
+}
+
+// ---- quanto posto c'è (sul thread delle letture lente, e solo subito dopo che la porta ha risposto: verso un NAS spento questa
+// chiamata aspetterebbe a lungo). Le cartelle si sommano; se anche una sola non si legge non si dice niente, mai una somma a metà ----
+bool NasSpace(float& freeGb, float& totalGb)
+{
+    freeGb = totalGb = 0; if (!g_cfg.npath) return false;
+    double fr = 0, tot = 0;
+    for (int i = 0; i < g_cfg.npath; i++) {
+        ULARGE_INTEGER avail, total, free;
+        if (!GetDiskFreeSpaceExW(g_cfg.path[i], &avail, &total, &free) || !total.QuadPart) return false;
+        fr += (double)free.QuadPart; tot += (double)total.QuadPart;
+    }
+    freeGb = (float)(fr / 1073741824.0); totalGb = (float)(tot / 1073741824.0);
+    return true;
 }
 
 // ---- accendere: il pacchetto magico, sei byte a FF e sedici volte il MAC, a tutta la rete sulla porta 9 ----
@@ -217,6 +248,10 @@ void NasTick(State& s)
     // un'attesa scaduta resta scritta finché la porta non cambia idea
     if ((g_failed == NAS_START_FAILED && s.nasUp == 1) || (g_failed == NAS_STOP_FAILED && s.nasUp == 0)) g_failed = 0;
     s.nasState = g_pending ? g_pending : g_failed ? g_failed : s.nasUp == 1 ? NAS_ONLINE : s.nasUp == 0 ? NAS_OFFLINE : NAS_UNKNOWN;
+    // mentre si aspetta: da quanto, e quanta parte dell'attesa è passata (la barra della riga la disegna)
+    const ULONGLONG limit = g_pending == NAS_STARTING ? START_WAIT_MS : STOP_WAIT_MS, now = g_pending ? GetTickCount64() - g_since : 0;
+    s.nasWaitSec = (int)(now / 1000); s.nasWait = g_pending ? Clampf((float)now / (float)limit, 0, 1) : 0;
+    if (s.nasUp != 1) s.nasFreeGb = s.nasTotalGb = 0;                                // lo spazio vale solo mentre risponde
     // il perché, se ssh ne ha dato uno: vale finché la riga dice che non si è spento
     s.nasWhy[0] = 0; if (s.nasState == NAS_STOP_FAILED && g_sshCode > 0 && g_why[0]) MultiByteToWideChar(CP_ACP, 0, g_why, -1, s.nasWhy, 96);
     // il tasto fa qualcosa se non si sta già aspettando, e se le impostazioni hanno quello che serve per l'azione di questo stato

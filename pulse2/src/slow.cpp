@@ -18,6 +18,7 @@ struct SlowData {
     Drive drives[MAXDRIVE]; int ndrive;
     Program topCpu[NTOP], topRam[NTOP]; int nTopCpu, nTopRam;
     int nasUp;                           // la porta del NAS: 1 risponde, 0 no, -1 non ancora chiesto
+    float nasFreeGb, nasTotalGb;         // lo spazio sulle sue cartelle, se le impostazioni dicono quali; 0 = non si sa
 };
 static SlowData g_data;                  // quello che il pannello copia
 static CRITICAL_SECTION g_lock;
@@ -367,7 +368,14 @@ static DWORD WINAPI SlowThread(void*)
         }
         if (tick % 30 == 0) { ReadDrives(g_work); Publish(); }
         // il NAS, se ce n'è uno: ogni dieci secondi, ogni due mentre si aspetta che si accenda o si spenga
-        if (NasConfigured() && (tick % 10 == 0 || (NasFast() && tick % 2 == 0))) { g_work.nasUp = NasProbe(); Publish(); }
+        if (NasConfigured() && (tick % 10 == 0 || (NasFast() && tick % 2 == 0))) {
+            g_work.nasUp = NasProbe();
+            // lo spazio sulle sue cartelle: subito dopo che ha risposto (verso un NAS spento la chiamata aspetterebbe a lungo), ogni
+            // trenta secondi e appena torna; mai mentre si aspetta che si spenga
+            if (g_work.nasUp != 1) g_work.nasFreeGb = g_work.nasTotalGb = 0;
+            else if (!NasFast() && (tick % 30 == 0 || g_work.nasTotalGb == 0) && !NasSpace(g_work.nasFreeGb, g_work.nasTotalGb)) g_work.nasFreeGb = g_work.nasTotalGb = 0;
+            Publish();
+        }
         // ogni dieci minuti; finché non c'è, un tentativo al minuto
         if (!noPublicIp && (tick % 600 == 3 || (!g_work.publicIp[0] && tick % 60 == 3))) { ReadPublicIp(g_work); Publish(); }
         if (WaitForSingleObject(g_stop, 1000) != WAIT_TIMEOUT) break;
@@ -399,7 +407,7 @@ void SlowCopy(State& s)
     const SlowData& d = g_data;
     s.gpuOk = d.gpuOk; s.gpu = d.gpu; s.gpuTemp = d.gpuTemp; s.gpuWatt = d.gpuWatt; s.vramUsed = d.vramUsed; s.vramTotal = d.vramTotal;
     s.gpuClock = d.gpuClock; s.gpuMemClock = d.gpuMemClock; lstrcpynW(s.gpuName, d.gpuName, 64);
-    s.cpuGhz = d.cpuGhz; s.clockKind = d.clockKind; s.pingMs = d.pingMs; s.nasUp = d.nasUp;
+    s.cpuGhz = d.cpuGhz; s.clockKind = d.clockKind; s.pingMs = d.pingMs; s.nasUp = d.nasUp; s.nasFreeGb = d.nasFreeGb; s.nasTotalGb = d.nasTotalGb;
     lstrcpynW(s.adapter, d.adapter, 16); lstrcpynW(s.localIp, d.localIp, 48); lstrcpynW(s.publicIp, d.publicIp, 48);
     CopyMemory(s.drives, d.drives, sizeof(d.drives)); s.ndrive = d.ndrive;
     CopyMemory(s.topCpu, d.topCpu, sizeof(d.topCpu)); s.nTopCpu = d.nTopCpu; CopyMemory(s.topRam, d.topRam, sizeof(d.topRam)); s.nTopRam = d.nTopRam;

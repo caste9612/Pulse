@@ -814,7 +814,9 @@ static int Shot(const wchar_t* arg)
     wchar_t path[MAX_PATH]; ReadPath(arg, path);
     ReadOnce();
     if (g_demoData) BenchFill(g_state);                                             // i dati finti di --bench: grafici mossi anche a PC fermo
-    if (g_demoNas) { g_state.nas = true; lstrcpyW(g_state.nasName, L"NAS"); g_state.nasState = g_demoNas; g_state.nasCan = g_demoNas != NAS_STARTING && g_demoNas != NAS_STOPPING; }
+    if (g_demoNas) { g_state.nas = true; lstrcpyW(g_state.nasName, L"NAS"); g_state.nasState = g_demoNas; g_state.nasCan = g_demoNas != NAS_STARTING && g_demoNas != NAS_STOPPING;
+        g_state.nasWaitSec = g_demoNas == NAS_STARTING ? 42 : g_demoNas == NAS_STOPPING ? 12 : 0; g_state.nasWait = g_demoNas == NAS_STARTING ? 42 / 180.f : g_demoNas == NAS_STOPPING ? 12 / 60.f : 0;
+        if (g_demoNas == NAS_ONLINE) { g_state.nasFreeGb = 2150; g_state.nasTotalGb = 7450; } }
     int w = (int)(g_set.width * g_shotDpi / 96.f + .5f), h = (int)(PanelHeight(g_state) * g_shotDpi / 96.f + .5f);
     BITMAPINFO bi = {}; bi.bmiHeader.biSize = sizeof(bi.bmiHeader); bi.bmiHeader.biWidth = w; bi.bmiHeader.biHeight = -h; bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32;
     void* bits = nullptr; HDC dc = CreateCompatibleDC(nullptr); HBITMAP bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
