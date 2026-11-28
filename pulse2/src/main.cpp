@@ -307,9 +307,9 @@ static void TipText(int region, Lb& b)
         switch (s.nasState) {
         case NAS_ONLINE: if (NasCanStop()) b.t(L"Turn off ").t(s.nasName).t(L" (asks first)"); else b.t(s.nasName).t(L" is on. To turn it off from here, add nas_ssh and nas_off to the settings."); break;
         case NAS_OFFLINE: if (NasCanWake()) b.t(L"Turn on ").t(s.nasName); else b.t(s.nasName).t(L" is off. To turn it on from here, add nas_mac to the settings."); break;
-        case NAS_STARTING: b.t(L"Wake sent: waiting for ").t(s.nasName).t(L" to answer, up to three minutes."); break;
+        case NAS_STARTING: b.t(L"Wake sent, and again every ten seconds: waiting for ").t(s.nasName).t(L" to answer, up to three minutes."); break;
         case NAS_STOPPING: b.t(L"Shutdown sent: waiting for ").t(s.nasName).t(L" to stop answering."); break;
-        case NAS_START_FAILED: b.t(s.nasName).t(L" did not answer within three minutes of the wake.\nClick to try again."); break;
+        case NAS_START_FAILED: b.t(s.nasName).t(L" did not answer within three minutes of the wake.\nIf it never turns on from here, Wake-on-LAN is off in its BIOS or in its network settings.\nClick to try again."); break;
         case NAS_STOP_FAILED:
             if (s.nasWhy[0]) b.t(s.nasName).t(L" did not turn off. The answer to the shutdown command:\n").t(s.nasWhy).t(L"\nClick to try again.");
             else b.t(s.nasName).t(L" still answers a minute after the shutdown command.\nClick to try again.");

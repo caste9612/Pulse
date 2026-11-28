@@ -26,8 +26,8 @@ static NasConfig g_cfg;
 static volatile LONG g_fast;                                                          // si aspetta un cambio: il thread chiede più spesso
 // quello che è stato chiesto e non è ancora successo (0 niente, NAS_STARTING, NAS_STOPPING), da quando, e com'è finita l'ultima
 // attesa scaduta (0 niente, NAS_START_FAILED, NAS_STOP_FAILED). Solo il thread della finestra li tocca
-static int g_pending, g_failed; static ULONGLONG g_since;
-enum { START_WAIT_MS = 180000, STOP_WAIT_MS = 60000 };
+static int g_pending, g_failed; static ULONGLONG g_since, g_wakeAt;                   // g_wakeAt: quando è partito l'ultimo pacchetto di accensione
+enum { START_WAIT_MS = 180000, STOP_WAIT_MS = 60000, WAKE_AGAIN_MS = 10000 };
 // ssh mentre gira: il processo e il capo da leggere del tubo dei suoi errori. Com'è finito l'ultimo: -1 gira ancora o non è mai
 // partito, altrimenti il suo codice di uscita; g_why è l'ultima riga che ha scritto, il perché di un rifiuto
 static HANDLE g_ssh, g_sshErr; static int g_sshCode = -1;
@@ -220,7 +220,7 @@ static void Wait(int what) { g_pending = what; g_failed = 0; g_since = GetTickCo
 bool NasTurnOn()
 {
     if (g_pending || !SendWake()) return false;
-    LogLine("nas: wake sent"); Wait(NAS_STARTING); return true;
+    LogLine("nas: wake sent"); Wait(NAS_STARTING); g_wakeAt = GetTickCount64(); return true;
 }
 bool NasTurnOff()
 {
@@ -236,7 +236,13 @@ void NasTick(State& s)
     SshPoll();
     const ULONGLONG waited = GetTickCount64() - g_since;
     // un'attesa finisce quando la porta dice quello che si aspettava, o quando è passato troppo tempo
-    if (g_pending == NAS_STARTING) { if (s.nasUp == 1) g_pending = 0; else if (waited > START_WAIT_MS) { g_pending = 0; g_failed = NAS_START_FAILED; LogLine("nas: no answer three minutes after the wake"); } }
+    if (g_pending == NAS_STARTING) {
+        if (s.nasUp == 1) g_pending = 0;
+        else if (waited > START_WAIT_MS) { g_pending = 0; g_failed = NAS_START_FAILED; LogLine("nas: no answer three minutes after the wake"); }
+        // Il pacchetto si ripete ogni dieci secondi finché si aspetta: uno solo va perso se il NAS si sta ancora spegnendo (la sua
+        // porta tace molto prima che sia spento davvero, e fino ad allora non lo ascolta) o se la rete lo lascia cadere
+        else if (GetTickCount64() - g_wakeAt >= WAKE_AGAIN_MS) { SendWake(); g_wakeAt = GetTickCount64(); }
+    }
     else if (g_pending == NAS_STOPPING) {
         if (s.nasUp == 0) g_pending = 0;
         // Il comando è finito là con un errore suo (da 1 a 254; 255 è di ssh, anche quando il NAS lo butta fuori spegnendosi): non

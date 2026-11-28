@@ -110,8 +110,10 @@ they are. The address, the MAC and the command live only in that file.
 - **How full**: the space of the folders of `nas_path`, read right after the port has answered, every thirty seconds
   and never while waiting for it to turn off: asked of a NAS that is off, Windows would wait a long time. If one of the
   folders cannot be read the row goes back to `online`: never a sum of only some of them.
-- **Turning it on** sends the Wake-on-LAN packet three times, from the network adapter that reaches the NAS, and waits
-  up to three minutes for the port to answer.
+- **Turning it on** sends the Wake-on-LAN packet three times, from the network adapter that reaches the NAS, and again
+  every ten seconds while it waits for the port to answer, up to three minutes. One packet alone is lost on a NAS that
+  is still shutting down: its port goes silent long before it is really off, and until then it does not listen. The
+  NAS must have Wake-on-LAN on, in its BIOS and in its network settings: Pulse 2 cannot tell from here.
 - **Turning it off** asks first, then runs Windows' own `ssh.exe` (from `System32\OpenSSH`, not from the `PATH`) with
   the command of `nas_off` as one argument, with no window and in batch mode: it never asks for a password, so the key
   and the right to shut down must already be in place on the NAS. The shutdown has worked when the NAS stops answering,
@@ -130,7 +132,11 @@ after the click, with that line in the tooltip; a host ssh cannot find shows aft
 command that succeeds, with the port closing four seconds later, ends as off. The space was checked with two local
 drives standing in for the folders (the row said 374 GB free of 1.4 TB, their sum according to Windows) and then with
 two network drives of a real NAS.
-**Not checked yet: a real NAS going off and coming back on, and a folder that stops answering while it is read.**
+The repeated packet was counted on the stand-in: nine in 25 seconds, none once the port answers.
+On 29/11/2026 a real NAS was turned off from the row: its port went silent within 18 seconds of the command. It did
+not come back on: the packet, sent again for two minutes once it was off, got no answer, so Wake-on-LAN was not on
+there.
+**Not checked yet: a real NAS coming back on, and a folder that stops answering while it is read.**
 
 ## What is missing
 
