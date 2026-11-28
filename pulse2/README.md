@@ -158,6 +158,12 @@ in use.
 - **CPU**: hidden in the tray 0.12% of one core, which is the readings alone; visible 0.27%. Before the drawing was
   reworked it was about 1.2% visible: one frame cost 6.1 ms of CPU and now costs 1.4 (`--bench`). Pulse 1.4.0
   measured 1.65% visible.
-- **Private memory**: 41 MB, steady over three and a half minutes; 19.5 MB with `PULSE_NO_NVML=1`, so about 21 MB
-  arrive with the NVIDIA library. Pulse 1.4.0 measured 132 MB.
+- **Private memory**: 42 MB just started (19.5 MB with `PULSE_NO_NVML=1`, so about 21 MB arrive with the NVIDIA
+  library), then it grows for a couple of hours and stops: one panel had 54 MB after an hour and a half, another 55 to
+  58 MB after five and a half hours, flat over the 24 minutes it was watched. Pulse 1.4.0 measured 132 MB.
+  - Looked for a leak in what the mouse does, with a test panel that is sent the mouse's messages: 3,000 tooltips shown
+    one after the other add about 6 MB, most of it in the first 600; 11,000 readings of a past second, ten a second,
+    add 7 MB and nothing in the last seven minutes of twenty. Handles and GDI objects do not move.
+  - What the memory is has not been found. Asking Direct2D to let go of what it keeps (`ID2D1Device::ClearResources`,
+    every 30 frames, in a trial build) changes nothing.
 - The sensors process, elevated: 10 MB and 0.23 s of CPU in 45 s.
