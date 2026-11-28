@@ -12,7 +12,8 @@
 // Acceso o spento: una connessione alla porta, che deve riuscire entro mezzo secondo. La fa il thread delle letture lente ogni dieci
 // secondi, ogni due mentre si aspetta che si accenda o si spenga. Accendere: il pacchetto magico, tre volte. Spegnere: ssh.exe di
 // Windows col comando delle impostazioni, senza finestra e senza mai una password (BatchMode); lo spegnimento è riuscito quando il
-// NAS smette di rispondere, qualunque cosa dica ssh, che di solito viene buttato fuori a metà.
+// NAS smette di rispondere, qualunque cosa dica ssh, che di solito viene buttato fuori a metà. Fa eccezione il comando che là
+// finisce con un errore (manca il permesso, il comando non esiste): ssh lo riferisce, e allora non si aspetta un minuto per dirlo.
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include "app.h"
@@ -24,6 +25,10 @@ static volatile LONG g_fast;                                                    
 // attesa scaduta (0 niente, NAS_START_FAILED, NAS_STOP_FAILED). Solo il thread della finestra li tocca
 static int g_pending, g_failed; static ULONGLONG g_since;
 enum { START_WAIT_MS = 180000, STOP_WAIT_MS = 60000 };
+// ssh mentre gira: il processo e il capo da leggere del tubo dei suoi errori. Com'è finito l'ultimo: -1 gira ancora o non è mai
+// partito, altrimenti il suo codice di uscita; g_why è l'ultima riga che ha scritto, il perché di un rifiuto
+static HANDLE g_ssh, g_sshErr; static int g_sshCode = -1;
+static char g_why[96], g_line[96]; static int g_lineLen;
 
 // ---- le righe delle impostazioni: si prende solo quello che ha la forma giusta ----
 static bool Plain(const char* v, const char* extra)                                   // lettere, cifre e i caratteri di extra; non vuoto
@@ -122,6 +127,12 @@ static bool SendWake()
 }
 
 // ---- spegnere: ssh.exe di Windows, dal suo posto e non dal PATH, col comando delle impostazioni come un solo argomento ----
+static void SshForget()                                                              // un comando nuovo: di quello di prima non resta niente
+{
+    if (g_ssh) { CloseHandle(g_ssh); g_ssh = nullptr; }
+    if (g_sshErr) { CloseHandle(g_sshErr); g_sshErr = nullptr; }
+    g_sshCode = -1; g_why[0] = 0; g_lineLen = 0;
+}
 static bool SendStop()
 {
     if (!NasCanStop()) return false;
@@ -131,10 +142,47 @@ static bool SendStop()
     wchar_t ssh[64], off[160]; MultiByteToWideChar(CP_UTF8, 0, g_cfg.ssh, -1, ssh, 64); MultiByteToWideChar(CP_UTF8, 0, g_cfg.off, -1, off, 160);
     // BatchMode: mai una richiesta di password, né qui né in una finestra. «--»: quello che segue non è un'opzione
     Lb cmd; cmd.c(L'"').t(exe).t(L"\" -o BatchMode=yes -o ConnectTimeout=5 -- ").t(ssh).t(L" \"").t(off).c(L'"');
-    STARTUPINFOW si = { sizeof(si) }; PROCESS_INFORMATION pi = {};
-    if (!CreateProcessW(exe, cmd.s, nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) return false;
-    CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+    // Quello che ssh scrive tra gli errori arriva qui per un tubo: è lì che il NAS dice perché non si spegne. Entrata e uscita
+    // vanno a NUL. Il processo eredita questi due handle e nessun altro di Pulse (la lista li nomina uno per uno)
+    SECURITY_ATTRIBUTES sa = { sizeof(sa), nullptr, TRUE }; HANDLE rd = nullptr, wr = nullptr;
+    const HANDLE nul = CreateFileW(L"NUL", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, nullptr);
+    static ULONG_PTR attr[32]; SIZE_T need = 0; InitializeProcThreadAttributeList(nullptr, 1, 0, &need);
+    LPPROC_THREAD_ATTRIBUTE_LIST list = (LPPROC_THREAD_ATTRIBUTE_LIST)attr; HANDLE both[2]; bool ok = false; PROCESS_INFORMATION pi = {};
+    if (nul != INVALID_HANDLE_VALUE && CreatePipe(&rd, &wr, &sa, 0) && need && need <= sizeof(attr) && InitializeProcThreadAttributeList(list, 1, 0, &need)) {
+        SetHandleInformation(rd, HANDLE_FLAG_INHERIT, 0); both[0] = nul; both[1] = wr;
+        STARTUPINFOEXW si = {}; si.StartupInfo.cb = sizeof(si); si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+        si.StartupInfo.hStdInput = si.StartupInfo.hStdOutput = nul; si.StartupInfo.hStdError = wr; si.lpAttributeList = list;
+        ok = UpdateProcThreadAttribute(list, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, both, sizeof(both), nullptr, nullptr)
+            && CreateProcessW(exe, cmd.s, nullptr, nullptr, TRUE, CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT, nullptr, nullptr, &si.StartupInfo, &pi);
+        DeleteProcThreadAttributeList(list);
+    }
+    if (nul != INVALID_HANDLE_VALUE) CloseHandle(nul);
+    if (wr) CloseHandle(wr);                                                        // l'altro capo ora è solo di ssh: quando esce, il tubo finisce
+    if (!ok) { if (rd) CloseHandle(rd); return false; }
+    CloseHandle(pi.hThread);
+    SshForget(); g_ssh = pi.hProcess; g_sshErr = rd;
     return true;
+}
+// A ogni secondo, finché ssh gira: si legge quello che ha scritto (senza mai aspettare) e, quando è uscito, come è finito. Di
+// quello che scrive resta l'ultima riga, solo caratteri che si stampano: prima possono esserci suoi avvisi
+static void SshPoll()
+{
+    if (!g_ssh) return;
+    const bool done = WaitForSingleObject(g_ssh, 0) == WAIT_OBJECT_0;               // prima l'uscita, poi il tubo: così non resta niente da leggere
+    for (DWORD avail = 0; PeekNamedPipe(g_sshErr, nullptr, 0, nullptr, &avail, nullptr) && avail; ) {
+        char buf[256]; DWORD got = 0;
+        if (!ReadFile(g_sshErr, buf, avail < sizeof(buf) ? avail : (DWORD)sizeof(buf), &got, nullptr) || !got) break;
+        for (DWORD i = 0; i < got; i++) {
+            const char c = buf[i];
+            if (c == '\n' || c == '\r') { if (g_lineLen) { g_line[g_lineLen] = 0; lstrcpyA(g_why, g_line); g_lineLen = 0; } }
+            else if (c >= 32 && c < 127 && g_lineLen < (int)sizeof(g_line) - 1) g_line[g_lineLen++] = c;
+        }
+    }
+    if (!done) return;
+    if (g_lineLen) { g_line[g_lineLen] = 0; lstrcpyA(g_why, g_line); g_lineLen = 0; }
+    DWORD code = 0; GetExitCodeProcess(g_ssh, &code); g_sshCode = (int)code;
+    CloseHandle(g_ssh); CloseHandle(g_sshErr); g_ssh = g_sshErr = nullptr;
+    if (code) { char line[160]; wsprintfA(line, "nas: ssh returned %d%s%s", g_sshCode, g_why[0] ? ": " : "", g_why); LogLine(line); }
 }
 
 static void Wait(int what) { g_pending = what; g_failed = 0; g_since = GetTickCount64(); InterlockedExchange(&g_fast, 1); }
@@ -154,14 +202,23 @@ void NasTick(State& s)
 {
     s.nas = NasConfigured(); if (!s.nas) return;
     lstrcpynW(s.nasName, g_cfg.name[0] ? g_cfg.name : L"NAS", 24);
+    SshPoll();
     const ULONGLONG waited = GetTickCount64() - g_since;
     // un'attesa finisce quando la porta dice quello che si aspettava, o quando è passato troppo tempo
     if (g_pending == NAS_STARTING) { if (s.nasUp == 1) g_pending = 0; else if (waited > START_WAIT_MS) { g_pending = 0; g_failed = NAS_START_FAILED; LogLine("nas: no answer three minutes after the wake"); } }
-    else if (g_pending == NAS_STOPPING) { if (s.nasUp == 0) g_pending = 0; else if (waited > STOP_WAIT_MS) { g_pending = 0; g_failed = NAS_STOP_FAILED; LogLine("nas: still answering a minute after the shutdown"); } }
+    else if (g_pending == NAS_STOPPING) {
+        if (s.nasUp == 0) g_pending = 0;
+        // Il comando è finito là con un errore suo (da 1 a 254; 255 è di ssh, anche quando il NAS lo butta fuori spegnendosi): non
+        // si spegnerà, inutile aspettare. Se invece si stava spegnendo lo stesso, la riga si corregge quando smette di rispondere
+        else if (g_sshCode > 0 && g_sshCode < 255) { g_pending = 0; g_failed = NAS_STOP_FAILED; }
+        else if (waited > STOP_WAIT_MS) { g_pending = 0; g_failed = NAS_STOP_FAILED; LogLine("nas: still answering a minute after the shutdown"); }
+    }
     if (!g_pending) InterlockedExchange(&g_fast, 0);
     // un'attesa scaduta resta scritta finché la porta non cambia idea
     if ((g_failed == NAS_START_FAILED && s.nasUp == 1) || (g_failed == NAS_STOP_FAILED && s.nasUp == 0)) g_failed = 0;
     s.nasState = g_pending ? g_pending : g_failed ? g_failed : s.nasUp == 1 ? NAS_ONLINE : s.nasUp == 0 ? NAS_OFFLINE : NAS_UNKNOWN;
+    // il perché, se ssh ne ha dato uno: vale finché la riga dice che non si è spento
+    s.nasWhy[0] = 0; if (s.nasState == NAS_STOP_FAILED && g_sshCode > 0 && g_why[0]) MultiByteToWideChar(CP_ACP, 0, g_why, -1, s.nasWhy, 96);
     // il tasto fa qualcosa se non si sta già aspettando, e se le impostazioni hanno quello che serve per l'azione di questo stato
     const bool on = s.nasState == NAS_ONLINE || s.nasState == NAS_STOP_FAILED, off = s.nasState == NAS_OFFLINE || s.nasState == NAS_START_FAILED;
     s.nasCan = (on && NasCanStop()) || (off && NasCanWake());

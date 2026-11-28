@@ -55,8 +55,9 @@ struct State {
     // sistema
     ULONGLONG uptimeSec;
     // il NAS, se nelle impostazioni ce n'è uno: il nome da scrivere, che cosa dice la sua porta (1 risponde, 0 no, -1 non si sa
-    // ancora), lo stato da mostrare (NAS_...) e se in questo stato il tasto fa qualcosa
-    bool nas, nasCan; wchar_t nasName[24]; int nasUp, nasState;
+    // ancora), lo stato da mostrare (NAS_...), se in questo stato il tasto fa qualcosa, e quello che ssh ha risposto quando non si
+    // è spento (vuoto se non ha detto niente)
+    bool nas, nasCan; wchar_t nasName[24], nasWhy[96]; int nasUp, nasState;
 };
 
 // letture veloci, a ogni secondo, sul thread della finestra (metrics.cpp)

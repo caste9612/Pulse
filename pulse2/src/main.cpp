@@ -310,7 +310,10 @@ static void TipText(int region, Lb& b)
         case NAS_STARTING: b.t(L"Wake sent: waiting for ").t(s.nasName).t(L" to answer, up to three minutes."); break;
         case NAS_STOPPING: b.t(L"Shutdown sent: waiting for ").t(s.nasName).t(L" to stop answering."); break;
         case NAS_START_FAILED: b.t(s.nasName).t(L" did not answer within three minutes of the wake.\nClick to try again."); break;
-        case NAS_STOP_FAILED: b.t(s.nasName).t(L" still answers a minute after the shutdown command.\nClick to try again."); break;
+        case NAS_STOP_FAILED:
+            if (s.nasWhy[0]) b.t(s.nasName).t(L" did not turn off. The answer to the shutdown command:\n").t(s.nasWhy).t(L"\nClick to try again.");
+            else b.t(s.nasName).t(L" still answers a minute after the shutdown command.\nClick to try again.");
+            break;
         }
         return;
     case RG_GPU:

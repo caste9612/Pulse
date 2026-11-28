@@ -109,12 +109,20 @@ they are. The address, the MAC and the command live only in that file.
 - **Turning it off** asks first, then runs Windows' own `ssh.exe` (from `System32\OpenSSH`, not from the `PATH`) with
   the command of `nas_off` as one argument, with no window and in batch mode: it never asks for a password, so the key
   and the right to shut down must already be in place on the NAS. The shutdown has worked when the NAS stops answering,
-  whatever ssh returns; if it still answers after a minute the row says so.
+  whatever ssh returns.
+- **When it does not turn off**: if the command fails on the NAS itself (a missing permission, a command that is not
+  there), the row says so as soon as ssh returns, and the button's tooltip gives the last line ssh wrote, for example
+  `sudo: a password is required`. If ssh did not get there, or the command returned no error, the row waits a minute
+  and then says the NAS still answers, with ssh's line if there was one.
 
 Checked on the reference PC on 28/11/2026 against a stand-in on the PC itself, a port that opens and closes and a
 receiver for the wake packet: the row follows the port, the three packets arrive as they should (102 bytes, six `FF`
 and the MAC sixteen times), a second click while waiting sends nothing, the lines of the settings survive a save.
-**Not checked yet: a real NAS, and turning one off.**
+Turning off was checked the same day with the stand-in port and harmless commands sent over ssh to a real NAS, which
+the row shows as online: a command refused there (`sudo: a password is required`) shows as not turned off a second
+after the click, with that line in the tooltip; a host ssh cannot find shows after the minute, with ssh's own line; a
+command that succeeds, with the port closing four seconds later, ends as off.
+**Not checked yet: a real NAS going off and coming back on.**
 
 ## What is missing
 
