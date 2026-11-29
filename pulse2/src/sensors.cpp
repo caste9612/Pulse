@@ -8,8 +8,25 @@
 static Shared* g_shared;
 static wchar_t g_slot[NSLOT][PROGNAME];  // i programmi che hanno un colore, ognuno finché non scende sotto un quarto di core
 
-void SensorsInit()
+// Il processo dei sensori lo avvia un task pianificato, all'accesso, coi diritti di amministratore: lo registra l'installer, col
+// nome scritto qui sotto (lo stesso in installer/admin.ps1). Se dall'altra parte non c'è nessuno il pannello chiede a Windows di
+// avviare quel task: lo può fare senza diritti, perché il task è dell'utente. Serve quando il pannello parte prima del task e
+// quando il processo dei sensori è morto. Lo chiede una volta all'avvio, e poi solo se i sensori erano tornati e se ne sono andati
+// di nuovo, tre volte in tutto: dove il task non c'è (nessuna installazione, o senza quell'opzione) schtasks dice che non esiste e
+// finisce lì.
+static bool g_startTask, g_seenAlive; static int g_deadSec, g_asked;
+static void AskForSensors()
 {
+    wchar_t exe[MAX_PATH], cmd[MAX_PATH + 64]; const UINT n = GetSystemDirectoryW(exe, MAX_PATH - 16); if (!n || n > MAX_PATH - 16) return;
+    lstrcatW(exe, L"\\schtasks.exe"); wsprintfW(cmd, L"\"%s\" /Run /TN \"Pulse2 Sensors\"", exe);
+    STARTUPINFOW si = { sizeof(si) }; PROCESS_INFORMATION pi = {};
+    if (!CreateProcessW(exe, cmd, nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) return;
+    CloseHandle(pi.hThread); CloseHandle(pi.hProcess); LogLine("sensors: nobody there, asked Windows to start the task");
+}
+
+void SensorsInit(bool startTask)
+{
+    g_startTask = startTask;
     HANDLE map = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, SHARED_SIZE, L"Local\\Pulse2.Shared");
     if (!map) { LogLine("sensors: shared memory not created"); return; }
     g_shared = (Shared*)MapViewOfFile(map, FILE_MAP_ALL_ACCESS, 0, 0, SHARED_SIZE);   // la mappa resta aperta finché vive il pannello
@@ -35,6 +52,8 @@ void SensorsExchange(State& s)
         CopyMemory(&in, &g_shared->sensors, sizeof(in));
         alive = g_shared->sensors.seq == seq && in.pid && GetTickCount64() - in.tick < 4000;
     }
+    if (alive) { g_deadSec = 0; g_seenAlive = true; }
+    else if (g_startTask && ++g_deadSec == 3 && g_asked < 3 && (g_asked == 0 || g_seenAlive)) { g_asked++; g_seenAlive = false; AskForSensors(); }
     bool sampling = alive && (in.flags & SF_ELEVATED || in.flags & SF_FAKE) && !(in.flags & SF_NO_SAMPLING);
     if (alive) {
         s.sensorFlags = in.flags | SF_ALIVE;

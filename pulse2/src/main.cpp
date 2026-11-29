@@ -109,12 +109,72 @@ static bool SettingsPath(wchar_t* path, bool create)
     lstrcatW(path, L"\\Pulse2"); if (create) CreateDirectoryW(path, nullptr);
     lstrcatW(path, L"\\settings.txt"); return true;
 }
+// ---- la prima volta: le impostazioni di Pulse 1.x ----
+// Pulse 1.x teneva posizione e larghezza in %APPDATA%\Pulse\settings.json e l'aspetto in %LOCALAPPDATA%\Pulse\reticle-theme.json.
+// Finché Pulse 2 non ha un file suo parte da lì: dove stava la finestra, quanto era larga, se era visibile e in primo piano, tema,
+// accento e densità. La trasparenza no: là era il fondo sfocato, qui è tutto il pannello che lascia vedere dietro, un'altra cosa.
+// Quei due file non vengono toccati: un Pulse 1.x rimesso al suo posto ritrova i suoi.
+static bool ReadSmall(const wchar_t* env, const wchar_t* tail, char* buf, int cap)
+{
+    wchar_t path[MAX_PATH]; const DWORD n = GetEnvironmentVariableW(env, path, MAX_PATH - 40); if (!n || n > MAX_PATH - 40) return false;
+    lstrcatW(path, tail);
+    HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return false;
+    DWORD got = 0; ReadFile(f, buf, cap - 1, &got, nullptr); CloseHandle(f); buf[got] = 0;
+    return got > 0;
+}
+// il valore di una chiave in un JSON senza livelli: quello che segue i due punti, senza virgolette
+static bool JsonValue(const char* json, const char* name, char* out, int cap)
+{
+    char key[40]; wsprintfA(key, "\"%s\"", name);
+    const char* p = strstr(json, key); if (!p) return false;
+    p += lstrlenA(key); while (*p == ' ' || *p == '\t') p++;
+    if (*p++ != ':') return false;
+    while (*p == ' ' || *p == '\t' || *p == '"') p++;
+    int n = 0; while (*p && *p != ',' && *p != '"' && *p != '}' && *p != '\r' && *p != '\n' && n < cap - 1) out[n++] = *p++;
+    while (n && out[n - 1] == ' ') n--;
+    out[n] = 0; return n > 0;
+}
+static bool JsonNumber(const char* json, const char* name, int& v)                   // anche con la virgola: arrotondato all'intero
+{
+    char t[32]; if (!JsonValue(json, name, t, 32)) return false;
+    const char* p = t; const bool neg = *p == '-'; if (neg) p++;
+    if (*p < '0' || *p > '9') return false;
+    int n = 0; while (*p >= '0' && *p <= '9' && n < 100000) n = n * 10 + (*p++ - '0');
+    if (*p == '.' && p[1] >= '5' && p[1] <= '9') n++;
+    v = neg ? -n : n; return true;
+}
+static void SettingsFromPulse1()
+{
+    static char json[2048]; char t[32]; int v; bool any = false;
+    if (ReadSmall(L"APPDATA", L"\\Pulse\\settings.json", json, sizeof(json))) {
+        // là le misure sono in unità sulla scala del sistema; qui la posizione è in pixel e la larghezza in unità
+        const float scale = GetDpiForSystem() / 96.f; int left, top;
+        if (JsonNumber(json, "Left", left) && JsonNumber(json, "Top", top)) { g_set.left = (int)floorf(left * scale + .5f); g_set.top = (int)floorf(top * scale + .5f); g_set.have = true; }
+        if (JsonNumber(json, "Width", v) && v >= 300 && v <= 1600) g_set.width = v;
+        if (JsonValue(json, "IsVisible", t, 32)) g_set.visible = t[0] != 'f';
+        if (JsonValue(json, "Topmost", t, 32)) g_set.topmost = t[0] != 'f';
+        any = true;
+    }
+    if (ReadSmall(L"LOCALAPPDATA", L"\\Pulse\\reticle-theme.json", json, sizeof(json))) {
+        static const char* const accent[4] = { "verde", "ambra", "ciano", "lime" };  // i nomi di Reticle, nell'ordine di qui
+        if (JsonValue(json, "accent", t, 32)) for (int i = 0; i < 4; i++) if (!lstrcmpiA(t, accent[i])) g_set.accent = i;
+        if (JsonValue(json, "theme", t, 32)) g_set.theme = !lstrcmpiA(t, "dark") ? 0 : !lstrcmpiA(t, "light") ? 1 : 2;
+        if (JsonValue(json, "density", t, 32)) g_set.density = lstrcmpiA(t, "compact") ? 1 : 0;
+        any = true;
+    }
+    if (any) LogLine("settings: none yet, started from those of Pulse 1.x");
+}
+
 static void SettingsLoad()
 {
     wchar_t path[MAX_PATH]; static char buf[4096]; DWORD got = 0;
     if (g_nosave || !SettingsPath(path, false)) return;
     HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (f == INVALID_HANDLE_VALUE) return;
+    if (f == INVALID_HANDLE_VALUE) {                                                 // nessun file ancora: si parte da quello di Pulse 1.x, se c'è
+        const DWORD e = GetLastError(); if (e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND) SettingsFromPulse1();
+        return;
+    }
     ReadFile(f, buf, sizeof(buf) - 1, &got, nullptr); CloseHandle(f); buf[got] = 0;
     for (char* p = buf; *p;) {                                                       // una riga alla volta: chiave=valore
         char* key = p; while (*p && *p != '\n') p++; if (*p) *p++ = 0;
@@ -919,7 +979,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int)
     if (const wchar_t* p = Find(cmd, L"--shot")) return Shot(p);
     if (const wchar_t* p = Find(cmd, L"--dump")) return Dump(p);
 
-    MetricsInit(g_state); SlowStart(); SensorsInit();
+    // le copie di prova (--nosave, --settings) non avviano il processo dei sensori di chi usa il PC
+    MetricsInit(g_state); SlowStart(); SensorsInit(!g_nosave && !g_settingsFile[0]);
     g_state.nasUp = -1; NasTick(g_state);                                           // se c'è un NAS la sua riga c'è dal primo fotogramma
     g_ui.pinned = g_set.topmost;
 

@@ -83,7 +83,7 @@ void NasTick(State& s);                 // a ogni secondo, sul thread della fine
 bool NasTurnOn();                       // il pacchetto che lo accende
 bool NasTurnOff();                      // il comando che lo spegne, via ssh
 // il dialogo col processo dei sensori, l'unico con i diritti di amministratore (sensors.cpp)
-void SensorsInit();
+void SensorsInit(bool startTask);       // startTask: se dall'altra parte non c'è nessuno, chiedere a Windows di avviare il suo task
 void SensorsExchange(State& s);         // una volta al secondo, dopo le letture
 void LogLine(const char* s);            // %TEMP%\pulse2.log
 
