@@ -765,7 +765,15 @@ static void DrawPanel(const State& s, const Ui& ui, float W, float H)
         LevelPair(y, s.hDown, s.hUp, C_NET);
         { Sb a, b; a.rate(s.down); b.rate(s.up); RowPair(y, L"NET", C_NET, a.s, b.s); }
         Mirror(GX, y, GW, LH, s.hDown, s.hUp, C_NET, 3);
-        { Sb b; b.t(s.adapter); if (Has(s.pingMs)) b.sep().t(L"ping ").r(s.pingMs).t(L" ms"); Text(F_L2, X, y + 43, b.s, C_MUTED, false, 180); }
+        // col Wi-Fi il nome della rete e il segnale stanno al posto del nome della scheda. Il posto è quello: se il nome è lungo si
+        // accorcia lui, segnale e ping restano interi
+        { Sb head, tail; const bool wifi = s.ssid[0] != 0;
+          head.t(wifi ? s.ssid : s.adapter);
+          if (wifi && s.wifiSignal >= 0) tail.c(L' ').i(s.wifiSignal).c(L'%');
+          if (Has(s.pingMs)) tail.t(L" \x00B7 ping ").r(s.pingMs).t(L" ms");
+          float room = 176 - (tail.n ? TextW(F_L2, tail.s) : 0); if (room < 30) room = 30;
+          float hw = Text(F_L2, X, y + 43, head.s, C_MUTED, false, room); if (hw > room) hw = room;
+          if (tail.n) Text(F_L2, X + hw, y + 43, tail.s, C_MUTED); }
         { Sb b; if (s.localIp[0]) b.t(L"local ").t(s.localIp); if (s.publicIp[0]) b.sep().t(L"pub ").t(s.publicIp); Text(F_L2, GX, y + 43, b.s, C_MUTED, false, GW); }
     }
     // DSK

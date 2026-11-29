@@ -923,6 +923,7 @@ static int Shot(const wchar_t* arg)
         g_state.nasWaitSec = g_demoNas == NAS_STARTING ? 42 : g_demoNas == NAS_STOPPING ? 12 : 0;
         if (g_demoNas == NAS_STOP_FAILED) lstrcpyW(g_state.nasWhy, L"sudo: a password is required");
         if (g_demoNas == NAS_ONLINE) { g_state.nasFreeGb = 2150; g_state.nasTotalGb = 7450; } }
+    if (Find(g_cmd, L"--demo-wifi")) { lstrcpyW(g_state.ssid, L"Example Network 5G"); g_state.wifiSignal = 72; }   // come appare una rete senza fili
     const bool settings = Find(g_cmd, L"--demo-settings") != nullptr;                // la finestra delle impostazioni al posto del pannello
     float sw = 0, sh = 0; if (settings) AppearanceSize(sw, sh);
     int w = (int)((settings ? sw : (float)g_set.width) * g_shotDpi / 96.f + .5f), h = (int)((settings ? sh : PanelHeight(g_state)) * g_shotDpi / 96.f + .5f);
@@ -972,6 +973,8 @@ static int Dump(const wchar_t* arg)
     DumpLine(f, b.clear().t(L"net_down_bps ").r(s.down).t(L" up_bps ").r(s.up));
     DumpLine(f, b.clear().t(L"disk_read_bps ").r(s.dr).t(L" write_bps ").r(s.dw));
     DumpLine(f, b.clear().t(L"adapter ").t(s.adapter).t(L" local ").t(s.localIp).t(L" ping_ms ").r(Has(s.pingMs) ? s.pingMs : 0).t(Has(s.pingMs) ? L"" : L" (none)"));
+    { int connected = 0; const int cards = SlowWlanProbe(connected);
+      DumpLine(f, b.clear().t(L"wlan_cards ").i(cards).t(L" connected ").i(connected).t(L" ssid_shown ").t(s.ssid[0] ? L"yes" : L"no").t(L" signal ").i(s.wifiSignal)); }
     DumpLine(f, b.clear().t(L"uptime_s ").i((long long)s.uptimeSec));
     DumpLine(f, b.clear().t(L"fit_width ").r(PanelFitWidth(s)).t(L" height ").r(PanelHeight(s)));
     for (int i = 0; i < s.ndrive; i++) DumpLine(f, b.clear().t(L"drive ").t(s.drives[i].name).t(L" free_gb ").f2(s.drives[i].freeGb).t(L" total_gb ").f2(s.drives[i].totalGb));

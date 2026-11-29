@@ -163,7 +163,12 @@ there.
 
 ## What is missing
 
-- GPUs other than NVIDIA, the Wi-Fi name and signal, the SSD temperature.
+- GPUs other than NVIDIA, the SSD temperature.
+- The Wi-Fi name and signal are read (Windows' WLAN API, from `wlanapi.dll` loaded by hand: where the WLAN service is
+  not installed the DLL is missing) every ten seconds while the adapter that leads out is the wireless one, and written
+  where the adapter's name is; a long name is the part that gets shortened. **Seen only in part**: the reference PC's
+  wireless card is not connected, so the reading found one card and none connected, as Windows says, and a connected
+  network has only been rendered with a made-up name (`--shot --demo-wifi`).
 - Of Pulse 1.x's *Appearance* window: an accent typed as a colour code, and the blurred backdrop.
 - Vertical scrolling: the window is as high as its content, so on a short screen the bottom is cut.
 - The installer ([docs/INSTALLER.md](../docs/INSTALLER.md)) is written and compiles, and has not installed a real Pulse

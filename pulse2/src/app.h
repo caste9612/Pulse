@@ -46,6 +46,7 @@ struct State {
     // rete e disco, in byte al secondo
     float down, up, dr, dw;
     wchar_t adapter[16], localIp[48], publicIp[48]; float pingMs;
+    wchar_t ssid[33]; int wifiSignal;   // col Wi-Fi: il nome della rete e il segnale da 0 a 100; vuoto e -1 quando non c'è o non si sa
     // dischi
     Drive drives[MAXDRIVE]; int ndrive;
     // l'ultimo minuto, un valore al secondo; le temperature valgono NONE dove non c'erano
@@ -79,6 +80,7 @@ void SlowStop();
 void SlowCopy(State& s);                // porta nel pannello le ultime letture lente
 void SlowOnce();                        // un giro completo, subito (per --shot e --dump)
 void SlowGpuOff();                      // il driver video è cambiato: la libreria NVIDIA non si chiama più fino al riavvio
+int SlowWlanProbe(int& connected);      // quante schede senza fili conosce Windows e quante sono collegate (per --dump)
 // il NAS (nas.cpp): facoltativo, c'è solo se le impostazioni hanno una riga nas_host
 enum { NAS_UNKNOWN, NAS_OFFLINE, NAS_ONLINE, NAS_STARTING, NAS_STOPPING, NAS_START_FAILED, NAS_STOP_FAILED };
 void NasSet(const char* key, const char* value);    // una riga nas_<key>=<value> delle impostazioni

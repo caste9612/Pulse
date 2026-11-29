@@ -10,11 +10,13 @@
 #include <winhttp.h>
 #include <powrprof.h>
 #include <perflib.h>
+#include <wlanapi.h>
 
 struct SlowData {
     bool gpuOk; float gpu, gpuTemp, gpuWatt, vramUsed, vramTotal, gpuClock, gpuMemClock; wchar_t gpuName[64];
     float cpuGhz; int clockKind;
     wchar_t adapter[16], localIp[48], publicIp[48]; float pingMs;
+    bool wifi; wchar_t ssid[33]; int wifiSignal;   // la scheda che porta fuori è senza fili; il nome della sua rete e il segnale 0..100 (-1 non si sa)
     Drive drives[MAXDRIVE]; int ndrive;
     Program topCpu[NTOP], topRam[NTOP]; int nTopCpu, nTopRam;
     int nasUp;                           // la porta del NAS: 1 risponde, 0 no, -1 non ancora chiesto
@@ -298,7 +300,7 @@ static void ReadDrives(SlowData& d)
 static void ReadAdapter(SlowData& d)
 {
     static BYTE buf[48 * 1024]; ULONG len = sizeof(buf);
-    d.adapter[0] = 0; d.localIp[0] = 0;
+    d.adapter[0] = 0; d.localIp[0] = 0; d.wifi = false;
     if (GetAdaptersAddresses(AF_INET, GAA_FLAG_INCLUDE_GATEWAYS | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER, nullptr, (IP_ADAPTER_ADDRESSES*)buf, &len) != NO_ERROR) return;
     const IP_ADAPTER_ADDRESSES* best = nullptr;
     for (const IP_ADAPTER_ADDRESSES* a = (const IP_ADAPTER_ADDRESSES*)buf; a; a = a->Next) {
@@ -307,13 +309,61 @@ static void ReadAdapter(SlowData& d)
         if (!best || a->Ipv4Metric < best->Ipv4Metric) best = a;
     }
     if (!best) return;
-    lstrcpynW(d.adapter, best->IfType == IF_TYPE_IEEE80211 ? L"Wi-Fi" : best->IfType == IF_TYPE_ETHERNET_CSMACD ? L"Ethernet" : L"Network", 16);
+    d.wifi = best->IfType == IF_TYPE_IEEE80211;
+    lstrcpynW(d.adapter, d.wifi ? L"Wi-Fi" : best->IfType == IF_TYPE_ETHERNET_CSMACD ? L"Ethernet" : L"Network", 16);
     const sockaddr* sa = best->FirstUnicastAddress->Address.lpSockaddr;
     if (sa && sa->sa_family == AF_INET) {
         const BYTE* b = (const BYTE*)&((const sockaddr_in*)sa)->sin_addr;
         Sb ip; ip.i(b[0]).c(L'.').i(b[1]).c(L'.').i(b[2]).c(L'.').i(b[3]); lstrcpynW(d.localIp, ip.s, 48);
     }
 }
+
+// ---- il Wi-Fi: il nome della rete e il segnale, quando la scheda che porta fuori è quella senza fili ----
+// Da wlanapi.dll, caricata a mano come la libreria NVIDIA: dove il servizio WLAN non è installato la DLL manca, e Pulse deve partire
+// lo stesso. Il nome è quello della rete a cui la scheda è collegata, il segnale è la qualità da 0 a 100 che dà Windows.
+typedef DWORD (WINAPI *WlanOpenFn)(DWORD, PVOID, PDWORD, PHANDLE);
+typedef DWORD (WINAPI *WlanEnumFn)(HANDLE, PVOID, PWLAN_INTERFACE_INFO_LIST*);
+typedef DWORD (WINAPI *WlanQueryFn)(HANDLE, const GUID*, WLAN_INTF_OPCODE, PVOID, PDWORD, PVOID*, PWLAN_OPCODE_VALUE_TYPE);
+typedef VOID (WINAPI *WlanFreeFn)(PVOID);
+static struct { bool tried; HANDLE h; WlanEnumFn enumIf; WlanQueryFn query; WlanFreeFn free; } g_wlan;
+static bool WlanReady()
+{
+    if (g_wlan.tried) return g_wlan.h != nullptr;
+    g_wlan.tried = true;
+    HMODULE dll = LoadLibraryExW(L"wlanapi.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32); if (!dll) return false;
+    const WlanOpenFn open = (WlanOpenFn)GetProcAddress(dll, "WlanOpenHandle");
+    g_wlan.enumIf = (WlanEnumFn)GetProcAddress(dll, "WlanEnumInterfaces"); g_wlan.query = (WlanQueryFn)GetProcAddress(dll, "WlanQueryInterface");
+    g_wlan.free = (WlanFreeFn)GetProcAddress(dll, "WlanFreeMemory");
+    DWORD version = 0;
+    if (!open || !g_wlan.enumIf || !g_wlan.query || !g_wlan.free || open(2, nullptr, &version, &g_wlan.h) != ERROR_SUCCESS) g_wlan.h = nullptr;
+    return g_wlan.h != nullptr;
+}
+// le schede senza fili che Windows conosce e quante sono collegate; di quella collegata, se li si chiede, nome della rete e segnale
+static int WlanScan(int& connected, wchar_t* ssid, int* signal)
+{
+    connected = 0; if (!WlanReady()) return 0;
+    PWLAN_INTERFACE_INFO_LIST list = nullptr;
+    if (g_wlan.enumIf(g_wlan.h, nullptr, &list) != ERROR_SUCCESS || !list) { g_wlan.tried = false; g_wlan.h = nullptr; return 0; }   // il servizio è ripartito: si riapre la prossima volta
+    const int n = (int)list->dwNumberOfItems;
+    for (int i = 0; i < n; i++) {
+        if (list->InterfaceInfo[i].isState != wlan_interface_state_connected) continue;
+        if (connected++ || !ssid) continue;                                          // la prima collegata è quella che si mostra
+        PWLAN_CONNECTION_ATTRIBUTES c = nullptr; DWORD size = 0; WLAN_OPCODE_VALUE_TYPE type;
+        if (g_wlan.query(g_wlan.h, &list->InterfaceInfo[i].InterfaceGuid, wlan_intf_opcode_current_connection, nullptr, &size, (PVOID*)&c, &type) != ERROR_SUCCESS || !c) continue;
+        const DOT11_SSID& id = c->wlanAssociationAttributes.dot11Ssid;               // fino a 32 byte, di solito UTF-8
+        const int len = MultiByteToWideChar(CP_UTF8, 0, (const char*)id.ucSSID, (int)(id.uSSIDLength > 32 ? 32 : id.uSSIDLength), ssid, 32);
+        ssid[len > 0 ? len : 0] = 0; *signal = (int)c->wlanAssociationAttributes.wlanSignalQuality;
+        g_wlan.free(c);
+    }
+    g_wlan.free(list);
+    return n;
+}
+static void ReadWifi(SlowData& d)
+{
+    d.ssid[0] = 0; d.wifiSignal = -1;
+    if (d.wifi) { int connected; WlanScan(connected, d.ssid, &d.wifiSignal); }
+}
+int SlowWlanProbe(int& connected) { return WlanScan(connected, nullptr, nullptr); }  // per --dump: quante schede senza fili, quante collegate
 
 static void ReadPing(SlowData& d)
 {
@@ -363,7 +413,10 @@ static DWORD WINAPI SlowThread(void*)
         if (tick % 5 == 0 || tick == 1) { ReadPrograms(g_work); Publish(); }
         if (tick % 2 == 0) {
             ReadGpu(g_work); ReadClock(g_work);
-            if (tick % 60 == 0 || InterlockedExchange(&g_adapterDirty, 0)) ReadAdapter(g_work);
+            // col Wi-Fi il segnale si rilegge ogni dieci secondi, e subito quando la scheda cambia
+            const bool changed = tick % 60 == 0 || InterlockedExchange(&g_adapterDirty, 0);
+            if (changed) ReadAdapter(g_work);
+            if (changed || tick % 10 == 0) ReadWifi(g_work);
             Publish(); ReadPing(g_work); Publish();
         }
         if (tick % 30 == 0) { ReadDrives(g_work); Publish(); }
@@ -399,7 +452,7 @@ void SlowStop()
 void SlowOnce()
 {
     static bool init; if (!init) { InitializeCriticalSection(&g_lock); g_work.pingMs = g_work.gpuTemp = g_work.gpuWatt = NONE; g_work.nasUp = -1; init = true; }
-    ReadPrograms(g_work); ReadGpu(g_work); ReadClock(g_work); ReadAdapter(g_work); ReadPing(g_work); ReadDrives(g_work); Publish();
+    ReadPrograms(g_work); ReadGpu(g_work); ReadClock(g_work); ReadAdapter(g_work); ReadWifi(g_work); ReadPing(g_work); ReadDrives(g_work); Publish();
 }
 void SlowCopy(State& s)
 {
@@ -409,6 +462,7 @@ void SlowCopy(State& s)
     s.gpuClock = d.gpuClock; s.gpuMemClock = d.gpuMemClock; lstrcpynW(s.gpuName, d.gpuName, 64);
     s.cpuGhz = d.cpuGhz; s.clockKind = d.clockKind; s.pingMs = d.pingMs; s.nasUp = d.nasUp; s.nasFreeGb = d.nasFreeGb; s.nasTotalGb = d.nasTotalGb;
     lstrcpynW(s.adapter, d.adapter, 16); lstrcpynW(s.localIp, d.localIp, 48); lstrcpynW(s.publicIp, d.publicIp, 48);
+    lstrcpynW(s.ssid, d.ssid, 33); s.wifiSignal = d.wifi ? d.wifiSignal : -1;
     CopyMemory(s.drives, d.drives, sizeof(d.drives)); s.ndrive = d.ndrive;
     CopyMemory(s.topCpu, d.topCpu, sizeof(d.topCpu)); s.nTopCpu = d.nTopCpu; CopyMemory(s.topRam, d.topRam, sizeof(d.topRam)); s.nTopRam = d.nTopRam;
     LeaveCriticalSection(&g_lock);
