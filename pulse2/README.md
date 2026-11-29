@@ -1,8 +1,9 @@
 # Pulse 2
 
 Pulse rewritten in C++ on Windows alone: no external libraries, no exceptions, no C++ standard library, one exe of
-under 1 MB with its fonts inside. Work in progress on the `pulse2` branch; the Pulse that is released and installed is
-still the WPF one in `ResourceMonitor/`.
+under 1 MB with its fonts inside. It is Pulse from 2.0, not released yet: the releases so far are the WPF program in
+`ResourceMonitor/`. What a user needs to know is in the [main README](../README.md); this page is how it is made and
+what has been checked.
 
 It draws the panel of Pulse 1.4 (one text column, the level behind each value, mirrored network and disk graphs,
 programs instead of processes) with Direct2D rendered by the CPU, on an opaque background: in the prototype measured on
@@ -140,11 +141,25 @@ there.
 
 ## What is missing
 
-- The Scheduled Task that starts the sensors process elevated at logon: for now it is started by hand.
 - GPUs other than NVIDIA, the Wi-Fi name and signal, the SSD temperature.
 - Of Pulse 1.x's *Appearance* window: an accent typed as a colour code, and the blurred backdrop.
 - Vertical scrolling: the window is as high as its content, so on a short screen the bottom is cut.
-- An installer, and the passage of the settings from Pulse 1.x.
+- The installer ([docs/INSTALLER.md](../docs/INSTALLER.md)) is written and compiles, and has not installed a real Pulse
+  yet; the sensors process has never been started by its Scheduled Task.
+
+## Installed, and coming from Pulse 1.x
+
+- **The sensors process is started by a Scheduled Task**, `Pulse2 Sensors`, registered by the installer: at logon, elevated.
+  When nobody answers on the sensors' side for three seconds the panel asks Windows to run that task (`schtasks /Run`,
+  which needs no rights for a task of the user's own): once after its start, then only if the sensors had come back and
+  gone again, three times at most. Where the task does not exist nothing happens. Test copies (`--nosave`, `--settings`)
+  never ask.
+- **The first start takes Pulse 1.x's settings**, when there is no settings file yet: position, width, visible and always
+  on top from `%APPDATA%\Pulse\settings.json`; theme, accent and density from `%LOCALAPPDATA%\Pulse\reticle-theme.json`.
+  Not the transparency, which there was the blurred backdrop. The two files are only read. Checked with made-up folders
+  in place of the two (both files, one, none).
+- **The exe says what it is**: product and description `Pulse`, the version from `src/version.h`, which the release
+  workflow rewrites from the tag.
 
 ## Build and run
 

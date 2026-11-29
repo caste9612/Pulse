@@ -843,7 +843,12 @@ static void BenchFill(State& s)
         Program& b = s.topRam[i]; lstrcpyW(b.name, names[NTOP - 1 - i]); b.count = 1 + i * 9; b.cpu = 1; b.ramMb = 6000.f / (i + 1); b.slot = -2;
     }
     s.nTopCpu = s.nTopRam = NTOP;
-    if (!s.ndrive) { s.ndrive = 3; for (int i = 0; i < 3; i++) { s.drives[i].name[0] = (wchar_t)(L'C' + i); s.drives[i].name[1] = L':'; s.drives[i].name[2] = 0; s.drives[i].freeGb = 130.f + 55 * i; s.drives[i].totalGb = 440.f + 270 * (i == 1); } }
+    // Anche il resto è finto, così una resa non porta niente del PC su cui è fatta (le schermate del README sono rese così): tre
+    // dischi, la rete con indirizzi d'esempio (quello pubblico è nella fascia riservata alla documentazione), da quanto è acceso
+    s.ndrive = 3;
+    for (int i = 0; i < 3; i++) { s.drives[i].name[0] = (wchar_t)(L'C' + i); s.drives[i].name[1] = L':'; s.drives[i].name[2] = 0; s.drives[i].freeGb = 130.f + 55 * i; s.drives[i].totalGb = 440.f + 270 * (i == 1); }
+    lstrcpyW(s.adapter, L"Ethernet"); lstrcpyW(s.localIp, L"192.168.1.20"); lstrcpyW(s.publicIp, L"203.0.113.7"); s.pingMs = 12;
+    s.uptimeSec = 3 * 86400 + 4 * 3600 + 12 * 60;
 }
 static void Bench(HWND hwnd, int frames)
 {

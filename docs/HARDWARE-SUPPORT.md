@@ -2,6 +2,11 @@
 
 Which sensors work on which hardware, and why some need extra software.
 
+> **Written for Pulse 1.x.** In 2.0 the CPU sensors are read the same way, with LibreHardwareMonitor and PawnIO, by the
+> sensors helper instead of by Pulse itself: where this page says "run Pulse as administrator", read "install the sensors
+> helper". What it says about graphics cards other than NVIDIA, the SSD temperature and Wi-Fi does not hold for 2.0, which
+> does not read them yet.
+
 ## TL;DR
 
 | Sensor | Source | Requires |
