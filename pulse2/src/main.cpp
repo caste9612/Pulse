@@ -213,6 +213,26 @@ static void SettingsLoad()
     if (g_set.density < 0 || g_set.density > 1) g_set.density = 0;
     if (g_set.scale < 0 || g_set.scale > 3) g_set.scale = 0;
 }
+// le righe del NAS scritte nella sua finestra: prendono il posto di quelle del file al prossimo salvataggio
+static char g_nasLines[2400]; static bool g_nasReplace;
+// il valore di una riga nas_ com'è scritto nel file, per riempire i campi di quella finestra
+void SettingsNasGet(const char* key, wchar_t* out, int cap)
+{
+    out[0] = 0; wchar_t path[MAX_PATH]; static char buf[4096]; DWORD got = 0;
+    if (g_nosave || !SettingsPath(path, false)) return;
+    HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return;
+    ReadFile(f, buf, sizeof(buf) - 1, &got, nullptr); CloseHandle(f); buf[got] = 0;
+    char want[40]; wsprintfA(want, "nas_%s=", key); const int wl = lstrlenA(want);
+    for (const char* p = buf; *p;) {
+        const char* line = p; while (*p && *p != '\n') p++;
+        int len = (int)(p - line); if (*p) p++;
+        if (len && line[len - 1] == '\r') len--;
+        if (len < wl || memcmp(line, want, wl)) continue;
+        char v[900]; const int n = len - wl < 899 ? len - wl : 899; CopyMemory(v, line + wl, n); v[n] = 0;
+        MultiByteToWideChar(CP_UTF8, 0, v, -1, out, cap); out[cap - 1] = 0; return;
+    }
+}
 static void SettingsSave()
 {
     wchar_t path[MAX_PATH]; static char buf[4096], old[4096]; DWORD got = 0;
@@ -224,7 +244,9 @@ static void SettingsSave()
     RECT rc; GetWindowRect(g_hwnd, &rc); g_set.left = rc.left; g_set.top = rc.top;
     int n = wsprintfA(buf, "left=%d\ntop=%d\nwidth=%d\nvisible=%d\ntopmost=%d\ntheme=%d\naccent=%d\nopacity=%d\ndensity=%d\nscale=%d\nhide=%d\nhide_drives=%d\n",
                       g_set.left, g_set.top, g_set.width, g_set.visible, g_set.topmost, g_set.theme, g_set.accent, g_set.opacity, g_set.density, g_set.scale, g_set.hide, g_set.hideDrives);
-    for (const char* p = old; *p;) {
+    // ...a meno che la finestra del NAS non ne abbia appena date di nuove: allora valgono quelle, e le vecchie non si ricopiano
+    if (g_nasReplace) { const int len = lstrlenA(g_nasLines); if (n + len < (int)sizeof(buf)) { CopyMemory(buf + n, g_nasLines, len); n += len; } }
+    else for (const char* p = old; *p;) {
         const char* line = p; while (*p && *p != '\n') p++;
         int len = (int)(p - line); if (*p) p++;
         if (len && line[len - 1] == '\r') len--;
@@ -599,7 +621,7 @@ static void GpuWatchStart(HWND hwnd)
     if (CM_Register_Notification(&f, hwnd, OnDisplayAdapter, &g_gpuNotify) != CR_SUCCESS) { g_gpuNotify = nullptr; LogLine("display adapter watch not started"); }
 }
 // riparte con gli stessi argomenti; il nuovo aspetta che questo sia uscito prima di prendersi l'istanza unica (--after)
-static void Restart(HWND hwnd)
+static void Restart(HWND hwnd, const char* why)
 {
     wchar_t exe[MAX_PATH]; if (!GetModuleFileNameW(nullptr, exe, MAX_PATH)) return;
     Lb cmd; cmd.c(L'"').t(exe).t(L"\" ");
@@ -607,10 +629,18 @@ static void Restart(HWND hwnd)
     for (const wchar_t* p = g_cmd; *p && p != cut; p++) cmd.c(*p);
     cmd.t(L" --after ").i((long long)GetCurrentProcessId());
     STARTUPINFOW si = { sizeof(si) }; PROCESS_INFORMATION pi = {};
-    LogLine("display adapter changed: restarting");
-    if (!CreateProcessW(exe, cmd.s, nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) { LogLine("restart FAILED: going on without the GPU readings"); return; }
+    LogLine(why);
+    if (!CreateProcessW(exe, cmd.s, nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) { LogLine("restart FAILED: going on as it is"); return; }
     CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
     DestroyWindow(hwnd);
+}
+// Le righe del NAS dalla sua finestra: si salvano al posto di quelle che c'erano e il pannello riparte, perché le legge solo
+// all'avvio (il thread delle letture lente le usa mentre gira: cambiarle sotto di lui non si fa). Una copia --nosave non salva niente
+void SettingsNasPut(const char* lines)
+{
+    if (g_nosave || !g_hwnd) return;
+    lstrcpynA(g_nasLines, lines, sizeof(g_nasLines)); g_nasReplace = true;
+    SettingsSave(); Restart(g_hwnd, "NAS settings changed: restarting");
 }
 
 // ---- tray ----
@@ -683,6 +713,7 @@ static void Command(HWND hwnd, int id)
     case ID_AUTOSTART: SetAutostart(!Autostart()); break;
     case ID_EXIT: DestroyWindow(hwnd); break;
     case ID_APPEARANCE: AppearanceOpen(); break;
+    case ID_NAS_SETUP: if (!g_nosave) NasFormOpen(g_noact); break;                    // una copia che non salva non ha niente da configurare
     case ID_NAS_ON: NasOn(hwnd); break;
     case ID_NAS_OFF: NasOff(hwnd); break;
     case ID_P_OPEN: case ID_P_PROPS: case ID_P_END: case ID_P_SEARCH: ProgramCommand(hwnd, id); break;
@@ -784,7 +815,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             if (g_tipRegion && !MenuIsOpen()) { g_tipOn = true; TipRefresh(); }
             return 0;
         }
-        if (wp == TIMER_GPU) { KillTimer(hwnd, TIMER_GPU); Restart(hwnd); return 0; }
+        if (wp == TIMER_GPU) { KillTimer(hwnd, TIMER_GPU); Restart(hwnd, "display adapter changed: restarting"); return 0; }
         MetricsTick(g_state); SlowCopy(g_state); FilterDrives(g_state); SensorsExchange(g_state); NasTick(g_state); FitHeight(hwnd);
         static ULONGLONG minute; if (g_state.uptimeSec / 60 != minute) { minute = g_state.uptimeSec / 60; RegionsLayout(hwnd); }   // la riga della testata si allunga coi minuti
         // nascosto nel tray, a schermo bloccato o spento legge, così il minuto è pronto quando torna, ma non disegna
@@ -1077,6 +1108,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int)
     SetCoalescableTimer(hwnd, TIMER_TICK, 1000, nullptr, 100);                      // Windows può accorparlo ad altri risvegli entro un decimo di secondo
 
     MSG m;
-    while (GetMessageW(&m, nullptr, 0, 0) > 0) { TranslateMessage(&m); DispatchMessageW(&m); }
+    // la finestra del NAS ha campi di testo: Tab, Invio ed Esc lì dentro li gestisce Windows come in una finestra di dialogo
+    while (GetMessageW(&m, nullptr, 0, 0) > 0) { if (PopupsDialogMessage(&m)) continue; TranslateMessage(&m); DispatchMessageW(&m); }
     return 0;
 }

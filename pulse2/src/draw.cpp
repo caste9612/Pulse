@@ -959,6 +959,7 @@ static const wchar_t* const kApLabel[AP_GROUPS][NACCENT] = {
     { L"green", L"amber", L"cyan", L"lime", L"Windows" }, { L"Dark", L"Light", L"Follow Windows" }, { L"Off", L"Low", L"High" }, { L"Compact", L"Comfortable" },
     { L"The last minute", L"5 minutes", L"15 minutes", L"1 hour" }, { L"Graphics card", L"Network", L"Disk activity", L"Drives", L"Top programs" } };
 static const int kApCount[AP_GROUPS] = { NACCENT, 3, 3, 2, 4, NHIDE, 0 };
+static const ApBox kApNas = { 14, 318, 165, 24, L"SET UP A NAS..." };                 // non una scelta: un tasto, che vale come «gruppo» AP_GROUPS
 struct ApOpt { int group, value; float x, y, w, h; };
 enum { APOPT = 32 };
 static int ApOptions(ApOpt* o, int ndrive)
@@ -977,6 +978,7 @@ int AppearanceAt(float x, float y)
     Appearance a; AppearanceGet(a);                                                  // quanti dischi ci sono lo sa lei
     ApOpt o[APOPT]; const int n = ApOptions(o, a.ndrive);
     for (int i = 0; i < n; i++) if (x >= o[i].x && x < o[i].x + o[i].w && y >= o[i].y && y < o[i].y + o[i].h) return o[i].group * 16 + o[i].value;
+    if (x >= kApNas.x && x < kApNas.x + kApNas.w && y >= kApNas.y && y < kApNas.y + kApNas.h) return AP_GROUPS * 16;
     return -1;
 }
 void AppearancePaint(HDC dc, int wpx, int hpx, float dpi, const Appearance& a)
@@ -1014,6 +1016,56 @@ void AppearancePaint(HDC dc, int wpx, int hpx, float dpi, const Appearance& a)
         Smooth(false);
         Text(F_TEXT, p.x + 30, p.y + p.h / 2, label, on ? C_TEXT : C_TEXT2);
     }
-    Text(F_SMALL, 14, 290, L"Changes apply at once", C_MUTED); Text(F_SMALL, 14, 306, L"and are saved.", C_MUTED);
+    Text(F_SMALL, 14, 284, L"Changes apply at once", C_MUTED); Text(F_SMALL, 14, 299, L"and are saved.", C_MUTED);
+    // in fondo, il tasto che apre la finestra del NAS: quella ha campi da scrivere e un suo Salva
+    const bool nasHot = a.hot == AP_GROUPS * 16;
+    if (nasHot) R(kApNas.x, kApNas.y, kApNas.w, kApNas.h, C_TEXT, .09f);
+    Frame(kApNas.x, kApNas.y, kApNas.w, kApNas.h, nasHot ? C_TEXT2 : C_LINE);
+    Text(F_LABEL, kApNas.x + 12, kApNas.y + kApNas.h / 2, kApNas.legend, nasHot ? C_TEXT : C_TEXT2);
+    PopEnd();
+}
+
+// ---- la finestra del NAS (popups.cpp): otto campi di testo, che sono controlli di Windows messi sopra; qui le etichette, le
+// cornici dei campi (rosse dove il valore non ha la forma giusta), la nota e i due bottoni ----
+static const float kNfW = 440, kNfH = 352;
+static const wchar_t* const kNfLabel[NF_COUNT] = { L"Name", L"Address", L"Port", L"MAC address", L"Broadcast", L"ssh host", L"Shutdown command", L"Folders" };
+void NasFormSize(float& w, float& h) { w = kNfW; h = kNfH; }
+void NasFormField(int i, float& x, float& y, float& w, float& h) { x = 160; y = 18 + i * 30.f; w = kNfW - 160 - 16; h = 22; }
+struct NfButton { float x, y, w, h; const wchar_t* text; };
+static void NfButtons(NfButton* b)                                                   // da destra: salva, annulla
+{
+    b[0].text = L"SAVE AND RESTART PULSE"; b[1].text = L"CANCEL";
+    for (int i = 0; i < 2; i++) { b[i].w = floorf(TextW(F_LABEL, b[i].text) + 24); b[i].h = 24; b[i].y = kNfH - 40; }
+    b[0].x = kNfW - 16 - b[0].w; b[1].x = b[0].x - 10 - b[1].w;
+}
+int NasFormButtonAt(float x, float y)
+{
+    if (!InitFactories()) return -1;
+    NfButton b[2]; NfButtons(b);
+    for (int i = 0; i < 2; i++) if (x >= b[i].x && x < b[i].x + b[i].w && y >= b[i].y && y < b[i].y + b[i].h) return i;
+    return -1;
+}
+void NasFormPaint(HDC dc, int wpx, int hpx, float dpi, int hot, unsigned bad)
+{
+    if (!PopBegin(dc, wpx, hpx, dpi)) return;
+    g_rt->Clear(Col(C_BG));
+    for (int i = 0; i < NF_COUNT; i++) {
+        float x, y, w, h; NasFormField(i, x, y, w, h); const bool wrong = (bad >> i & 1) != 0;
+        Text(F_TEXT, 16, y + h / 2, kNfLabel[i], wrong ? C_DSK : C_TEXT2);
+        Frame(x - 1, y - 1, w + 2, h + 2, wrong ? C_DSK : C_LINE);
+    }
+    const float ny = 18 + NF_COUNT * 30.f + 8;
+    if (bad) Text(F_SMALL, 16, ny, L"The fields in red are not in the right form: nothing was saved.", C_DSK);
+    else {
+        Text(F_SMALL, 16, ny, L"Only the address is needed. The MAC address turns the NAS on;", C_MUTED);
+        Text(F_SMALL, 16, ny + 15, L"ssh host and command turn it off; the folders (S:\\ ; \\\\name\\folder)", C_MUTED);
+        Text(F_SMALL, 16, ny + 30, L"give its free space. With no address the NAS goes away.", C_MUTED);
+    }
+    NfButton b[2]; NfButtons(b);
+    for (int i = 0; i < 2; i++) {
+        if (hot == i) R(b[i].x, b[i].y, b[i].w, b[i].h, C_TEXT, .09f);
+        Frame(b[i].x, b[i].y, b[i].w, b[i].h, hot == i ? C_TEXT2 : C_LINE);
+        Text(F_LABEL, b[i].x + 12, b[i].y + b[i].h / 2, b[i].text, hot == i ? C_TEXT : C_TEXT2);
+    }
     PopEnd();
 }

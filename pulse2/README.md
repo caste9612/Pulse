@@ -110,9 +110,17 @@ Checked on the reference PC on 27/11/2026, next to the installed Pulse:
 
 ## The NAS
 
-For a NAS that is not on all day. It is configured by hand, with lines added to `%APPDATA%\Pulse2\settings.txt`, read
-when Pulse 2 starts. Pulse 2 never authors them: when it saves its own lines it copies these back from the file as
-they are. The address, the MAC and the command live only in that file.
+For a NAS that is not on all day. It is configured in a window of its own, *SET UP A NAS...* at the bottom of the
+settings window, or by hand: either way it is a few lines in `%APPDATA%\Pulse2\settings.txt`, read when Pulse 2
+starts. The window has a field per line, marks in red the values that are not in the right form and saves nothing
+until they are; saving writes the lines and restarts the panel, which takes under a second. With no address the NAS
+goes away. When Pulse 2 saves its own settings it copies these lines back from the file as they are. The address, the
+MAC and the command live only in that file.
+
+The window is the only one of Pulse 2 with text to type: its fields are Windows' own edit controls, in Windows' font
+and the panel's colours. Checked on a test panel with a settings file of its own, filled with messages and without
+taking the keyboard: wrong values (a port of 99999, a MAC of five characters) turned red and left the file as it was;
+right ones were saved, the panel restarted and showed the box.
 
 | Line | |
 |---|---|

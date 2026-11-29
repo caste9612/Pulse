@@ -84,6 +84,19 @@ void NasSet(const char* key, const char* v)
         }
     }
 }
+// Lo stesso giudizio di NasSet, senza prendere il valore: la finestra del NAS lo usa per dire quale campo non va, invece di
+// scartarlo in silenzio. Un campo vuoto va sempre bene: quella riga non ci sarà
+bool NasValid(const char* key, const char* v)
+{
+    const int len = lstrlenA(v); if (!len) return true;
+    if (!lstrcmpA(key, "host")) return len < 64 && Plain(v, ".-");
+    if (!lstrcmpA(key, "broadcast")) return len < 64 && Plain(v, ".");
+    if (!lstrcmpA(key, "mac")) { unsigned char mac[6]; return ParseMac(v, mac); }
+    if (!lstrcmpA(key, "port")) { int p = 0; const char* c = v; for (; *c >= '0' && *c <= '9' && p < 100000; c++) p = p * 10 + (*c - '0'); return !*c && p > 0 && p < 65536; }
+    if (!lstrcmpA(key, "ssh")) return len < 64 && *v != '-' && Plain(v, "._@-");
+    if (!lstrcmpA(key, "off")) { if (len >= 160 || v[len - 1] == '\\') return false; for (const char* c = v; *c; c++) if (*c == '"' || (unsigned char)*c < 32) return false; return true; }
+    return len < 400;                                                                // il nome e le cartelle: testo qualsiasi
+}
 bool NasConfigured() { return g_cfg.host[0] != 0; }
 bool NasCanWake() { return NasConfigured() && g_cfg.hasMac; }
 bool NasCanStop() { return NasConfigured() && g_cfg.ssh[0] && g_cfg.off[0]; }

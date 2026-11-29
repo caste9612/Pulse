@@ -50,8 +50,8 @@ Download `Setup-Pulse-vX.Y.Z.exe` (installer) or `Pulse-vX.Y.Z-portable.zip` fro
   properties, search it online or end it.
 - **System**: uptime and an estimate of what the whole PC takes from the wall, power supply losses included.
 - **A NAS, if you have one**: a box under the drives that says whether it is on and how full it is, with a
-  button that turns it on (Wake-on-LAN) and off (over ssh). It is set up by hand and does not exist until
-  you do: see [The NAS](pulse2/README.md#the-nas).
+  button that turns it on (Wake-on-LAN) and off (over ssh). It is set up in a window of its own, from
+  *Settings…*, and does not exist until you do: see [The NAS](pulse2/README.md#the-nas).
 
 Every value has a graph of the last minute (or of the last 5 minutes, 15 minutes or hour: it is a setting),
 all five drawn the same way and starting at the same place:

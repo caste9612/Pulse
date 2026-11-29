@@ -149,7 +149,7 @@ bool MenuIsOpen() { return g_menuWnd != nullptr; }
 // ---- la finestra Aspetto: una finestra vera, con la barra del titolo di Windows; dentro, le scelte disegnate da Pulse. Un clic
 // su una scelta la manda al pannello, che la applica e la salva; da lì si rilegge che cosa è in uso ----
 static int g_apHot = -1; static bool g_apTracking;
-static const int kApCommand[AP_GROUPS] = { ID_ACCENT, ID_DARK, ID_OPACITY, ID_DENSITY, ID_SCALE, ID_SECTION, ID_DRIVE };
+static const int kApCommand[AP_GROUPS + 1] = { ID_ACCENT, ID_DARK, ID_OPACITY, ID_DENSITY, ID_SCALE, ID_SECTION, ID_DRIVE, ID_NAS_SETUP };   // l'ultimo è il tasto del NAS
 static int ApUnder(HWND hwnd, LPARAM lp)
 {
     const float sc = 96.f / GetDpiForWindow(hwnd); return AppearanceAt(GET_X_LPARAM(lp) * sc, GET_Y_LPARAM(lp) * sc);
@@ -206,6 +206,115 @@ void AppearanceOpen()
     g_apWnd = w; ShowWindow(w, SW_SHOW); SetForegroundWindow(w);
 }
 
+// ---- la finestra del NAS: le righe nas_ delle impostazioni in otto campi. È l'unica finestra di Pulse in cui si scrive, e i campi
+// sono controlli di Windows (EDIT), col carattere di Windows e i colori del pannello; intorno, etichette, cornici e bottoni li
+// disegna Pulse. Tab passa da un campo all'altro, Invio salva, Esc chiude. Salvare controlla i valori (NasValid: quelli che non
+// vanno diventano rossi e non si salva niente), poi passa le righe al pannello, che le scrive e riparte ----
+static HWND g_nfWnd, g_nfEdit[NF_COUNT]; static HFONT g_nfFont; static HBRUSH g_nfBrush;
+static int g_nfHot = -1; static unsigned g_nfBad; static bool g_nfTracking;
+static const char* const kNfKey[NF_COUNT] = { "name", "host", "port", "mac", "broadcast", "ssh", "off", "path" };   // le righe nas_<chiave>
+static COLORREF Ref(unsigned rgb) { return RGB(rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255); }
+static void NfLayout(HWND hwnd)                                                       // i campi al loro posto e col carattere alla scala dello schermo
+{
+    const UINT dpi = GetDpiForWindow(hwnd); const float sc = dpi / 96.f;
+    if (g_nfFont) DeleteObject(g_nfFont);
+    g_nfFont = CreateFontW(-MulDiv(9, dpi, 72), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
+    for (int i = 0; i < NF_COUNT; i++) {
+        float x, y, w, h; NasFormField(i, x, y, w, h);
+        SetWindowPos(g_nfEdit[i], nullptr, (int)(x * sc) + 4, (int)(y * sc) + 3, (int)(w * sc) - 8, (int)(h * sc) - 5, SWP_NOZORDER | SWP_NOACTIVATE);
+        SendMessageW(g_nfEdit[i], WM_SETFONT, (WPARAM)g_nfFont, TRUE);
+    }
+}
+static void NfSave(HWND hwnd)
+{
+    static char lines[2400]; int n = 0; unsigned bad = 0; bool host = false;
+    for (int i = 0; i < NF_COUNT; i++) {
+        wchar_t w[420]; char v[900]; GetWindowTextW(g_nfEdit[i], w, 420);
+        wchar_t* s = w; while (*s == L' ') s++;                                      // senza spazi in testa e in coda
+        int len = lstrlenW(s); while (len && s[len - 1] == L' ') s[--len] = 0;
+        if (!WideCharToMultiByte(CP_UTF8, 0, s, -1, v, sizeof(v), nullptr, nullptr)) v[0] = 0;
+        if (!NasValid(kNfKey[i], v)) bad |= 1u << i;
+        if (i == NF_HOST && *v) host = true;
+        if (*v && n + lstrlenA(v) + 20 < (int)sizeof(lines)) n += wsprintfA(lines + n, "nas_%s=%s\n", kNfKey[i], v);
+    }
+    if (bad) { g_nfBad = bad; InvalidateRect(hwnd, nullptr, FALSE); return; }
+    if (!host) n = 0;                                                                // senza indirizzo il NAS non c'è: nessuna riga
+    lines[n] = 0;
+    DestroyWindow(hwnd); SettingsNasPut(lines);
+}
+static int NfUnder(HWND hwnd, LPARAM lp)
+{
+    const float sc = 96.f / GetDpiForWindow(hwnd); return NasFormButtonAt(GET_X_LPARAM(lp) * sc, GET_Y_LPARAM(lp) * sc);
+}
+static LRESULT CALLBACK NfProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
+{
+    switch (msg) {
+    case WM_CREATE:
+        for (int i = 0; i < NF_COUNT; i++) {
+            wchar_t value[420]; SettingsNasGet(kNfKey[i], value, 420);
+            g_nfEdit[i] = CreateWindowExW(0, L"EDIT", value, WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL, 0, 0, 10, 10, hwnd, (HMENU)(INT_PTR)(1000 + i), g_inst, nullptr);
+        }
+        return 0;
+    case WM_ERASEBKGND: return 1;
+    case WM_CTLCOLOREDIT:                                                            // i campi coi colori del pannello
+        SetTextColor((HDC)wp, Ref(C_TEXT)); SetBkColor((HDC)wp, Ref(C_BG));
+        return (LRESULT)g_nfBrush;
+    case WM_PAINT: {
+        PAINTSTRUCT ps; BeginPaint(hwnd, &ps); RECT rc; GetClientRect(hwnd, &rc);
+        NasFormPaint(ps.hdc, rc.right, rc.bottom, (float)GetDpiForWindow(hwnd), g_nfHot, g_nfBad);
+        EndPaint(hwnd, &ps);
+        return 0; }
+    case WM_MOUSEMOVE: {
+        if (!g_nfTracking) { TRACKMOUSEEVENT t = { sizeof(t), TME_LEAVE, hwnd, 0 }; g_nfTracking = TrackMouseEvent(&t) != 0; }
+        const int k = NfUnder(hwnd, lp);
+        if (k != g_nfHot) { g_nfHot = k; InvalidateRect(hwnd, nullptr, FALSE); }
+        return 0; }
+    case WM_MOUSELEAVE:
+        g_nfTracking = false;
+        if (g_nfHot != -1) { g_nfHot = -1; InvalidateRect(hwnd, nullptr, FALSE); }
+        return 0;
+    case WM_LBUTTONUP: {
+        const int k = NfUnder(hwnd, lp);
+        if (k == 0) NfSave(hwnd); else if (k == 1) DestroyWindow(hwnd);
+        return 0; }
+    case WM_COMMAND:                                                                 // Invio e Esc, che IsDialogMessage traduce così
+        if (LOWORD(wp) == IDOK) NfSave(hwnd); else if (LOWORD(wp) == IDCANCEL) DestroyWindow(hwnd);
+        // un campo rosso che viene riscritto torna normale: se va bene lo dirà il prossimo salvataggio
+        else if (HIWORD(wp) == EN_CHANGE && LOWORD(wp) >= 1000 && LOWORD(wp) < 1000 + NF_COUNT && (g_nfBad >> (LOWORD(wp) - 1000) & 1)) {
+            g_nfBad &= ~(1u << (LOWORD(wp) - 1000)); InvalidateRect(hwnd, nullptr, FALSE);
+        }
+        return 0;
+    case WM_DPICHANGED: {
+        const RECT* r = (const RECT*)lp;
+        SetWindowPos(hwnd, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE); NfLayout(hwnd);
+        return 0; }
+    case WM_DESTROY:
+        g_nfWnd = nullptr; g_nfHot = -1; g_nfBad = 0; g_nfTracking = false;
+        if (g_nfFont) { DeleteObject(g_nfFont); g_nfFont = nullptr; }
+        if (g_nfBrush) { DeleteObject(g_nfBrush); g_nfBrush = nullptr; }
+        return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+// al centro dello schermo del pannello, come la finestra delle impostazioni. quiet: senza prendere il fuoco, per le prove
+void NasFormOpen(bool quiet)
+{
+    if (g_nfWnd) { if (!quiet) SetForegroundWindow(g_nfWnd); return; }
+    const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN, ex = WS_EX_TOPMOST | WS_EX_CONTROLPARENT | (quiet ? WS_EX_NOACTIVATE : 0);
+    RECT pr; GetWindowRect(g_panel, &pr); POINT c = { (pr.left + pr.right) / 2, (pr.top + pr.bottom) / 2 }; const RECT work = WorkAt(c);
+    g_nfBrush = CreateSolidBrush(Ref(C_BG));
+    HWND w = CreateWindowExW(ex, L"Pulse2Nas", L"NAS \x00B7 Pulse", style, work.left, work.top, 200, 200, nullptr, nullptr, g_inst, nullptr);
+    if (!w) return;
+    const UINT dpi = GetDpiForWindow(w); float fw = 0, fh = 0; NasFormSize(fw, fh);
+    RECT rc = { 0, 0, (int)ceilf(fw * dpi / 96), (int)ceilf(fh * dpi / 96) }; AdjustWindowRectExForDpi(&rc, style, FALSE, ex, dpi);
+    const int ww = rc.right - rc.left, wh = rc.bottom - rc.top;
+    SetWindowPos(w, nullptr, (work.left + work.right - ww) / 2, (work.top + work.bottom - wh) / 2, ww, wh, SWP_NOZORDER | SWP_NOACTIVATE);
+    ApTitleBar(w); NfLayout(w);
+    g_nfWnd = w; ShowWindow(w, quiet ? SW_SHOWNOACTIVATE : SW_SHOW);
+    if (!quiet) { SetForegroundWindow(w); SetFocus(g_nfEdit[NF_HOST]); }
+}
+bool PopupsDialogMessage(MSG* m) { return g_nfWnd && IsDialogMessageW(g_nfWnd, m); }
+
 void PopupsInit(HINSTANCE inst, HWND panel)
 {
     g_inst = inst; g_panel = panel;
@@ -213,6 +322,7 @@ void PopupsInit(HINSTANCE inst, HWND panel)
     wc.lpfnWndProc = TipProc; wc.lpszClassName = L"Pulse2Tip"; RegisterClassExW(&wc);
     wc.lpfnWndProc = MenuProc; wc.lpszClassName = L"Pulse2Menu"; RegisterClassExW(&wc);
     wc.lpfnWndProc = ApProc; wc.lpszClassName = L"Pulse2Appearance"; wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(1)); RegisterClassExW(&wc);
+    wc.lpfnWndProc = NfProc; wc.lpszClassName = L"Pulse2Nas"; RegisterClassExW(&wc);
     // a strati e trasparente al mouse: i clic e i movimenti arrivano a quello che c'è sotto, di chiunque sia
     g_tip = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT, L"Pulse2Tip", nullptr, WS_POPUP,
                             0, 0, 1, 1, panel, nullptr, inst, nullptr);
@@ -223,4 +333,8 @@ void PopupsRedraw()
     if (g_tip) InvalidateRect(g_tip, nullptr, FALSE);
     if (g_menuWnd) InvalidateRect(g_menuWnd, nullptr, FALSE);
     if (g_apWnd) { ApTitleBar(g_apWnd); InvalidateRect(g_apWnd, nullptr, FALSE); }
+    if (g_nfWnd) {                                                                   // anche i campi cambiano colore col tema
+        if (g_nfBrush) DeleteObject(g_nfBrush); g_nfBrush = CreateSolidBrush(Ref(C_BG));
+        ApTitleBar(g_nfWnd); RedrawWindow(g_nfWnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
+    }
 }

@@ -231,7 +231,8 @@ enum { ID_SHOW = 1, ID_DARK, ID_LIGHT, ID_FOLLOW, ID_TOPMOST, ID_AUTOSTART, ID_E
        ID_NAS_ON = 60, ID_NAS_OFF,
        ID_SCALE = 70,                                                                // + la scala dei grafici, dalla stessa finestra
        ID_SECTION = 80,                                                              // + la sezione (0..NHIDE-1) da mostrare o nascondere
-       ID_DRIVE = 90 };                                                              // + il disco (la sua posizione tra quelli che ci sono) da mostrare o nascondere
+       ID_DRIVE = 90,                                                                // + il disco (la sua posizione tra quelli che ci sono) da mostrare o nascondere
+       ID_NAS_SETUP = 100 };                                                         // apre la finestra del NAS
 enum { MI_ITEM, MI_SEP, MI_HEAD };                                                   // una voce, una riga di separazione, un titolo che non si sceglie
 struct MenuItem { int kind, id; bool checked; wchar_t text[40]; };
 struct Menu {
@@ -266,3 +267,17 @@ void AppearanceSize(float& w, float& h);
 int AppearanceAt(float x, float y);                                                  // gruppo * 16 + scelta a quel punto, -1 se non c'è
 void AppearancePaint(HDC dc, int wpx, int hpx, float dpi, const Appearance& a);
 void AppearanceOpen();                                                               // la scelta arriva al pannello come WM_COMMAND
+
+// ---- la finestra del NAS: le righe nas_ delle impostazioni in otto campi di testo, invece che scritte a mano nel file. I campi sono
+// controlli di Windows (popups.cpp); etichette, cornici e bottoni li disegna Pulse (draw.cpp). Salvare riscrive quelle righe e fa
+// ripartire il pannello, che le legge solo all'avvio ----
+enum { NF_NAME, NF_HOST, NF_PORT, NF_MAC, NF_BROADCAST, NF_SSH, NF_OFF, NF_PATH, NF_COUNT };
+void NasFormOpen(bool quiet);                                                        // quiet: senza prendere il fuoco della tastiera (prove)
+void NasFormSize(float& w, float& h);
+void NasFormField(int i, float& x, float& y, float& w, float& h);                    // dove sta il campo i, in unità
+int NasFormButtonAt(float x, float y);                                               // 0 salva, 1 annulla, -1 nessuno
+void NasFormPaint(HDC dc, int wpx, int hpx, float dpi, int hotButton, unsigned bad); // bad: un bit per campo che non ha la forma giusta
+bool NasValid(const char* key, const char* value);                                   // nas.cpp: lo stesso giudizio di NasSet, senza prendere il valore
+void SettingsNasGet(const char* key, wchar_t* out, int cap);                         // main.cpp: il valore di una riga nas_ com'è nel file
+void SettingsNasPut(const char* lines);                                              // le righe nuove: le salva e fa ripartire il pannello
+bool PopupsDialogMessage(MSG* m);                                                    // Tab, Invio ed Esc nella finestra del NAS
