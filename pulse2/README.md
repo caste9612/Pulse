@@ -52,6 +52,11 @@ programs instead of processes) with Direct2D rendered by the CPU, on an opaque b
   or 60 seconds, so a spike stays as high as it was and loses only its exact second. The seconds of the last hour are
   kept (130 KB), so changing scale shows at once all the past there is. The ruler and the grid follow: seconds on the
   minute, minutes elsewhere, with the ticks on round numbers; the reading of a past moment says how long ago it was.
+- **What the panel shows** is chosen in the settings window, with two boxes of ticks: the sections (graphics card,
+  network, disk activity, drives, top programs) and the drives that are there now, one by one. What is unticked takes
+  no room: the panel gets shorter and what follows moves up. CPU and memory are always there. The time ruler lives
+  under the disk graph; without that graph it has a strip of its own under the last one. Saved as `hide` and
+  `hide_drives`, a bit per section and per drive letter, so a hidden USB stick stays hidden when it comes back.
 - **Settings window**, from the tray menu (it was *Appearance* until the graphs' scale joined it): the accent (Reticle's green, amber, cyan and lime, or the colour Windows
   uses), the theme, transparency and density. Every choice applies at once and is saved. Transparency here is the whole
   panel letting what is behind it show through, a little or more; it is not the blurred backdrop of Pulse 1.x, which
@@ -190,7 +195,7 @@ there.
 | `--noactivate`, `--seconds <n>` | don't take the focus; close after n seconds |
 | `--shot <file.bmp>` | read for a second, render one frame off screen, save it and exit; `--demo-ui` adds a hovered row and the open corner arrows, `--demo-data` uses the made-up data of `--bench`, `--ago <n>` adds the reading of n seconds ago, `--dpi <n>` another scale (144 is 150%) |
 | `--bench <n>` | draw n frames in a row with the same made-up data and log the CPU each one cost |
-| `--accent <0..4>`, `--opacity <0..2>`, `--density <0..1>`, `--scale <0..3>` | the choices of the settings window, instead of the saved ones |
+| `--accent <0..4>`, `--opacity <0..2>`, `--density <0..1>`, `--scale <0..3>`, `--hide <mask>` | the choices of the settings window, instead of the saved ones (`--hide`: 1 graphics card, 2 network, 4 disk activity, 8 drives, 16 top programs, added up) |
 | `--demo-settings` | with `--shot`: the settings window instead of the panel, so it can be looked at without opening it |
 | `--after <pid>` | wait for that Pulse 2 to exit before starting: added by Pulse 2 when it restarts itself |
 | `--settings <file>` | another settings file instead of `%APPDATA%\Pulse2\settings.txt`: a test copy with its own settings, without the single instance |

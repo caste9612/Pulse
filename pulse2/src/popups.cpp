@@ -149,7 +149,7 @@ bool MenuIsOpen() { return g_menuWnd != nullptr; }
 // ---- la finestra Aspetto: una finestra vera, con la barra del titolo di Windows; dentro, le scelte disegnate da Pulse. Un clic
 // su una scelta la manda al pannello, che la applica e la salva; da lì si rilegge che cosa è in uso ----
 static int g_apHot = -1; static bool g_apTracking;
-static const int kApCommand[AP_GROUPS] = { ID_ACCENT, ID_DARK, ID_OPACITY, ID_DENSITY, ID_SCALE };
+static const int kApCommand[AP_GROUPS] = { ID_ACCENT, ID_DARK, ID_OPACITY, ID_DENSITY, ID_SCALE, ID_SECTION, ID_DRIVE };
 static int ApUnder(HWND hwnd, LPARAM lp)
 {
     const float sc = 96.f / GetDpiForWindow(hwnd); return AppearanceAt(GET_X_LPARAM(lp) * sc, GET_Y_LPARAM(lp) * sc);

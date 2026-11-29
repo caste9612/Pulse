@@ -61,8 +61,8 @@ minute marked. Move the mouse over a graph and a line on all five marks that sec
 
 The header has a **fit** button (the smallest size that shows everything) and a **corner** button (sends
 the widget to a corner of its screen). The tray menu switches between dark, light and Windows theme, opens
-*Settings…* (accent, transparency, density, how long the graphs show) and toggles *Always on top* and
-*Start with Windows*.
+*Settings…* (accent, transparency, density, how long the graphs show, which sections and which drives are
+shown) and toggles *Always on top* and *Start with Windows*.
 Hidden in the tray, with the session locked or the display off, Pulse keeps reading and draws nothing.
 
 ## CPU temperature and power

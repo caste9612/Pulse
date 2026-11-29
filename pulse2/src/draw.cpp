@@ -29,7 +29,7 @@ static ID2D1SolidColorBrush* g_br;
 static ID2D1BitmapBrush* g_dots;
 static ID2D1LinearGradientBrush* g_grad[5];  // CPU, RAM, GPU: dall'alto in basso; rete e disco: dai due bordi verso l'asse
 // le parti fisse, già disegnate: valgono per una larghezza, un'altezza e un tema
-static ID2D1Bitmap* g_static; static float g_staticW, g_staticH; static const Theme* g_staticTheme; static int g_staticScale;
+static ID2D1Bitmap* g_static; static float g_staticW, g_staticH; static const Theme* g_staticTheme; static int g_staticScale, g_staticHide;
 
 // scuro: quello di sempre. Chiaro: i colori di Pulse 1.4 col tema chiaro di Reticle, presi dalla sua finestra. Non sono costanti
 // per un colore solo: l'accento, che si sceglie dalla finestra Aspetto (DrawSetAccent)
@@ -515,20 +515,31 @@ static void Uptime(Sb& b, ULONGLONG sec)
 // ---- le misure del pannello: una sola definizione per disegno, parti fisse, zone e larghezza minima ----
 // quello che sta tra i grafici e i programmi: una riga per disco e, se ce n'è uno, il riquadro del NAS
 struct List { int drives; bool nas; };
-static List ListOf(const State& s) { List l = { s.ndrive, s.nas }; return l; }
+static int g_hide;                                                                   // le sezioni nascoste dalle impostazioni (HIDE_...)
+void DrawSetHidden(int mask) { g_hide = mask; }
+static List ListOf(const State& s) { List l = { g_hide & HIDE_DRIVES ? 0 : s.ndrive, s.nas }; return l; }
 // air: l'aria in più tra una metrica e la successiva; rowH: l'altezza di una riga negli elenchi (dischi, programmi); topH: quella
 // del riquadro di Top CPU e Top RAM. Con la densità comoda crescono, il testo no
-struct Layout { float X, GX, GW, RW, yCpu, yRam, yGpu, yNet, yDsk, yDrives, yNas, yTop, tw, air, rowH, topH; };
+struct Layout { float X, GX, GW, RW, yCpu, yRam, yGpu, yNet, yDsk, yRuler, yDrives, yNas, yTop, tw, air, rowH, topH; bool on[5], drivesOn, topOn; };
 static Layout Lay(float W, List list)
 {
     Layout l; l.X = 12; l.GX = 192; l.GW = W - l.GX - 12; l.RW = W - 24;
     l.air = g_density ? 6.f : 0.f; l.rowH = g_density ? 20.f : 17.f; l.topH = 11 + NTOP * l.rowH + 7 + 2;
-    l.yCpu = 36 + l.air / 2; l.yRam = l.yCpu + 63 + l.air; l.yGpu = l.yRam + 63 + l.air; l.yNet = l.yGpu + 63 + l.air; l.yDsk = l.yNet + 65 + l.air;
-    l.yDrives = l.yDsk + 56 + l.air; l.yNas = l.yDrives + (float)list.drives * l.rowH;
+    // Le sezioni che le impostazioni nascondono non occupano posto: quelle dopo salgono. CPU e memoria ci sono sempre. Il righello
+    // del tempo sta sotto il grafico del disco, nel suo spazio; senza quel grafico ha una striscia sua sotto l'ultimo che c'è
+    l.on[0] = l.on[1] = true; l.on[2] = !(g_hide & HIDE_GPU); l.on[3] = !(g_hide & HIDE_NET); l.on[4] = !(g_hide & HIDE_DSK);
+    l.drivesOn = !(g_hide & HIDE_DRIVES); l.topOn = !(g_hide & HIDE_TOP);
+    float y = 36 + l.air / 2;
+    l.yCpu = y; y += 63 + l.air; l.yRam = y; y += 63 + l.air;
+    l.yGpu = y; if (l.on[2]) y += 63 + l.air;
+    l.yNet = y; if (l.on[3]) y += 65 + l.air;
+    l.yDsk = y; if (l.on[4]) { l.yRuler = y + 43; y += 56 + l.air; } else { l.yRuler = y + 3; y += 16 + l.air; }
+    l.yDrives = y; l.yNas = l.yDrives + (float)list.drives * l.rowH;
     l.yTop = l.yNas + (list.nas ? NasBlockH(l.rowH) : 0) + 12 + l.air; l.tw = floorf((l.RW - 12) / 2);
     return l;
 }
-float PanelHeight(const State& s) { const Layout l = Lay(PANEL_W, ListOf(s)); return l.yTop + l.topH + 12; }
+// senza gli elenchi dei programmi il pannello finisce dove sarebbero cominciati
+float PanelHeight(const State& s) { const Layout l = Lay(PANEL_W, ListOf(s)); return l.topOn ? l.yTop + l.topH + 12 : l.yTop - l.air; }
 
 // la larghezza più stretta in cui niente è tagliato, con ogni testo che cresce al suo più lungo (99 giorni di uptime, 999 W, due
 // indirizzi pieni): adattare a traffico basso o appena avviati non taglia niente dopo. La colonna del testo ci sta per costruzione
@@ -553,12 +564,12 @@ int PanelRegions(const State& s, float W, Region* out, int cap)
     { Sb b; Uptime(b, s.uptimeSec); float px = 36 + TextW(F_NAME, L"PULSE") + 14 + TextW(F_TEXT, b.s) + 14; add(RG_POWER, px, 6, TextW(F_TEXT, L"PC ~999 W"), 20); }
     add(RG_CPU_TEMP, 124, l.yCpu, 60, 32); add(RG_CORES, l.X, l.yCpu + 34, 180, 20); add(RG_CORES, l.GX, l.yCpu + 34, l.GW, 16);
     add(RG_RAM, l.X, l.yRam + 34, 180, 20); add(RG_RAM, l.GX, l.yRam + 34, l.GW, 16);
-    add(RG_GPU, 8, l.yGpu, 176, 54); add(RG_GPU, l.GX, l.yGpu + 34, l.GW, 16);
+    if (l.on[2]) { add(RG_GPU, 8, l.yGpu, 176, 54); add(RG_GPU, l.GX, l.yGpu + 34, l.GW, 16); }
     if (s.nas) {                                                                     // il tasto; mentre si aspetta non c'è, e il tooltip è di tutta la riga
         const wchar_t* label = NasLabel(NasState(s)); const float bw = NasButtonW(label), ry = l.yNas + 24;
         if (label) add(RG_NAS, l.X + l.RW - 9 - bw, ry, bw, l.rowH); else add(RG_NAS, l.X + 10, ry, l.RW - 20, l.rowH);
     }
-    for (int i = 0; i < NTOP; i++) { add(RG_TOPCPU + i, l.X + 1, l.yTop + 12 + i * l.rowH, l.tw - 2, l.rowH); add(RG_TOPRAM + i, l.X + l.RW - l.tw + 1, l.yTop + 12 + i * l.rowH, l.tw - 2, l.rowH); }
+    if (l.topOn) for (int i = 0; i < NTOP; i++) { add(RG_TOPCPU + i, l.X + 1, l.yTop + 12 + i * l.rowH, l.tw - 2, l.rowH); add(RG_TOPRAM + i, l.X + l.RW - l.tw + 1, l.yTop + 12 + i * l.rowH, l.tw - 2, l.rowH); }
     return n;
 }
 
@@ -572,21 +583,24 @@ static void DrawStatic(float W, float H, List list)
     Stroke(kLogoPts, 9, 12, 8, 1.6f, C_ACCENT);
     Text(F_NAME, 36, 16, L"PULSE", C_TEXT);
     const float lanes[5] = { l.yCpu, l.yRam, l.yGpu, l.yNet, l.yDsk };
-    for (int i = 0; i < 5; i++) { Bed(l.GX, lanes[i], l.GW, 32); if (i < 4) R(l.X, lanes[i] + (i < 3 ? 55 : 57) + l.air / 2, l.RW, 1, C_LINESOFT); }
-    // il righello del tempo, sotto l'ultimo grafico: vale per tutti e cinque
+    // un letto per ogni grafico che c'è, e una riga tra una metrica e la successiva (non dopo l'ultima: lì viene il righello)
+    int last = 0; for (int i = 0; i < 5; i++) if (l.on[i]) last = i;
+    for (int i = 0; i < 5; i++) if (l.on[i]) { Bed(l.GX, lanes[i], l.GW, 32); if (i < last) R(l.X, lanes[i] + (i < 3 ? 55 : 57) + l.air / 2, l.RW, 1, C_LINESOFT); }
+    // il righello del tempo, sotto l'ultimo grafico: vale per tutti
     const float xw = StepX(l.GW);
     const int step = TickStep(), sec = GraphStepSeconds();                           // in secondi sulla scala di un minuto, in minuti sulle altre
     for (int k = TickCount(); k >= 1; k--) {
         Sb b; if (sec == 1) b.i(k * step).t(L" s"); else b.i(k * step * sec / 60).t(L" min");
-        float w = TextW(F_MONO9, b.s); Text(F_MONO9, l.GX + (HIST - 1 - step * k) * xw - w / 2, l.yDsk + 43, b.s, C_MUTED);
+        float w = TextW(F_MONO9, b.s); Text(F_MONO9, l.GX + (HIST - 1 - step * k) * xw - w / 2, l.yRuler, b.s, C_MUTED);
     }
-    Text(F_MONO9, l.GX + l.GW, l.yDsk + 43, L"now", C_MUTED, true);
-    LegendFrame(l.X, l.yTop, l.tw, l.topH, L"TOP CPU"); LegendFrame(l.X + l.RW - l.tw, l.yTop, l.tw, l.topH, L"TOP RAM");
+    Text(F_MONO9, l.GX + l.GW, l.yRuler, L"now", C_MUTED, true);
+    if (l.topOn) { LegendFrame(l.X, l.yTop, l.tw, l.topH, L"TOP CPU"); LegendFrame(l.X + l.RW - l.tw, l.yTop, l.tw, l.topH, L"TOP RAM"); }
 }
 // l'immagine delle parti fisse per questo bersaglio; se non si riesce a farla, le parti fisse si disegnano a ogni fotogramma
 static bool StaticReady(float W, float H, List list)
 {
-    if (g_static && g_staticW == W && g_staticH == H && g_staticTheme == g_theme && g_staticScale == GraphScale()) return true;   // righello e tacche dipendono dalla scala
+    // righello e tacche dipendono dalla scala, i letti dei grafici da quali sezioni ci sono
+    if (g_static && g_staticW == W && g_staticH == H && g_staticTheme == g_theme && g_staticScale == GraphScale() && g_staticHide == g_hide) return true;
     Rel(g_static);
     ID2D1BitmapRenderTarget* crt = nullptr; D2D1_SIZE_F sz = D2D1::SizeF(W, H);
     if (FAILED(g_rt->CreateCompatibleRenderTarget(&sz, nullptr, nullptr, D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS_NONE, &crt))) return false;
@@ -594,7 +608,7 @@ static bool StaticReady(float W, float H, List list)
     crt->BeginDraw(); crt->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE); DrawStatic(W, H, list);
     bool ok = SUCCEEDED(crt->EndDraw()) && SUCCEEDED(crt->GetBitmap(&g_static));
     g_rt = target; crt->Release();
-    if (ok) { g_staticW = W; g_staticH = H; g_staticTheme = g_theme; g_staticScale = GraphScale(); }
+    if (ok) { g_staticW = W; g_staticH = H; g_staticTheme = g_theme; g_staticScale = GraphScale(); g_staticHide = g_hide; }
     return ok;
 }
 
@@ -619,7 +633,7 @@ int GraphSecondAt(const State& s, float W, float x, float y)
     const Layout l = Lay(W, ListOf(s)); const float lanes[5] = { l.yCpu, l.yRam, l.yGpu, l.yNet, l.yDsk };
     if (x < l.GX - 3 || x >= l.GX + l.GW + 3) return -1;
     for (int k = 0; k < 5; k++) {
-        if (y < lanes[k] || y >= lanes[k] + 32) continue;
+        if (!l.on[k] || y < lanes[k] || y >= lanes[k] + 32) continue;
         const int i = (int)floorf((x - l.GX) / StepX(l.GW) + .5f);
         return i < 0 ? 0 : i > HIST - 1 ? HIST - 1 : i;
     }
@@ -647,17 +661,17 @@ static void Cross(const State& s, const Layout& l, int i)
     const float* flow[4] = { s.hDown, s.hUp, s.hDr, s.hDw }; const unsigned mc[2] = { C_NET, C_DSK };
     // prima i testi: le targhette stanno tutte dallo stesso lato della riga, quello dove ci sta la più larga
     Sb t[7]; float wide = 0;
-    for (int k = 0; k < 3; k++) {
-        if (k == 2 && !s.gpuOk) continue;
+    for (int k = 0; k < 3; k++) {                                                    // un testo vuoto: lì non c'è niente da segnare
+        if ((k == 2 && !s.gpuOk) || !l.on[k]) continue;
         t[k].r(load[k][i]).c(L'%'); if (temp[k] && Has(temp[k][i])) t[k].sep().r(temp[k][i]).t(L"\x00B0" L"C");
     }
-    for (int k = 0; k < 4; k++) t[3 + k].rate(flow[k][i]);
+    for (int k = 0; k < 4; k++) if (l.on[3 + k / 2]) t[3 + k].rate(flow[k][i]);
     for (int k = 0; k < 7; k++) if (t[k].n) { const float w = PlateW(t[k].s, k < 3 ? 0 : 1); if (w > wide) wide = w; }
     const bool left = x + 6 + wide > l.GX + l.GW;
     auto px = [&](int k) { const float v = left ? x - 5 - PlateW(t[k].s, k < 3 ? 0 : 1) : x + 6; return v < l.GX ? l.GX : v; };
 
-    for (int k = 0; k < 5; k++) R(x, lanes[k], 1, 32, C_TEXT, .5f);
-    float frac[3], fu[2], fd[2], ax[2];
+    for (int k = 0; k < 5; k++) if (l.on[k]) R(x, lanes[k], 1, 32, C_TEXT, .5f);
+    float frac[3] = {}, fu[2] = {}, fd[2] = {}, ax[2] = {};
     Smooth(true);
     for (int k = 0; k < 3; k++) {
         const float top = lanes[k] + kPadTop, bot = lanes[k] + 32 - 1.5f;
@@ -665,6 +679,7 @@ static void Cross(const State& s, const Layout& l, int i)
         if (t[k].n) Mark(cx, bot - frac[k] * (bot - top), lc[k]);
     }
     for (int k = 0; k < 2; k++) {                                                    // le stesse misure di Mirror
+        if (!l.on[3 + k]) continue;
         const float ma = MaxOf(flow[2 * k]), mb = MaxOf(flow[2 * k + 1]), span = 16 - kPadTop; const Nice nc = NiceScale(ma > mb ? ma : mb);
         ax[k] = floorf(lanes[3 + k] + 16.5f) + .5f;
         fu[k] = Clampf(flow[2 * k][i] / nc.max, 0, 1) * span; fd[k] = Clampf(flow[2 * k + 1][i] / nc.max, 0, 1) * span;
@@ -673,14 +688,14 @@ static void Cross(const State& s, const Layout& l, int i)
     Smooth(false);
     // carico e temperatura: la targhetta sta nella metà del grafico dove la curva non è; rete e disco: entrata sopra l'asse, uscita sotto
     for (int k = 0; k < 3; k++) if (t[k].n) Plate(px(k), frac[k] > .5f ? lanes[k] + 18 : lanes[k] + 1, t[k].s, 0);
-    for (int k = 0; k < 2; k++) { Plate(px(3 + 2 * k), lanes[3 + k] + 1, t[3 + 2 * k].s, 1); Plate(px(4 + 2 * k), lanes[3 + k] + 18, t[4 + 2 * k].s, 2); }
+    for (int k = 0; k < 2; k++) if (l.on[3 + k]) { Plate(px(3 + 2 * k), lanes[3 + k] + 1, t[3 + 2 * k].s, 1); Plate(px(4 + 2 * k), lanes[3 + k] + 18, t[4 + 2 * k].s, 2); }
     // sul righello: quanti secondi fa
     // quanto tempo fa: in secondi sotto il minuto, in minuti tondi quando lo sono, altrimenti minuti e secondi
     Sb ago; const int past = (HIST - 1 - i) * GraphStepSeconds();
     if (i == HIST - 1) ago.t(L"now"); else if (past < 60) ago.i(past).t(L" s ago"); else if (past % 60 == 0) ago.i(past / 60).t(L" min ago");
     else ago.i(past / 60).c(L':').c((wchar_t)(L'0' + past % 60 / 10)).c((wchar_t)(L'0' + past % 10)).t(L" ago");
     const float w = floorf(TextW(F_MONO9, ago.s) + 9), tx = Clampf(floorf(cx - w / 2), l.GX, l.GX + l.GW - w);
-    R(tx, l.yDsk + 37, w, 13, C_TEXT); Text(F_MONO9, tx + 4, l.yDsk + 43.5f, ago.s, C_BG);
+    R(tx, l.yRuler - 6, w, 13, C_TEXT); Text(F_MONO9, tx + 4, l.yRuler + .5f, ago.s, C_BG);
 }
 
 static void DrawPanel(const State& s, const Ui& ui, float W, float H)
@@ -725,41 +740,47 @@ static void DrawPanel(const State& s, const Ui& ui, float W, float H)
     ScaleLabel(GX, y, L"100");
     { Sb b; b.f1(s.ramAvail).t(L" GB available of ").f1(s.ramTotal).t(L" GB"); Text(F_L2, X, y + 42, b.s, C_MUTED, false, 180); }
     MemBar(GX, y + 38, GW, 8, s);
-    // GPU: senza una scheda letta restano la sigla e il grafico vuoto
+    // GPU: senza una scheda letta restano la sigla e il grafico vuoto. Questa e le due dopo ci sono se le impostazioni le mostrano
     y = l.yGpu;
-    if (s.gpuOk) {
-        Level(y, LH, s.gpu / 100, MaxOf(s.hGpu) / 100, C_GPU);
-        Sb big, sec; big.r(s.gpu).c(L'%'); if (Has(s.gpuTemp)) sec.r(s.gpuTemp).t(L"\x00B0" L"C");
-        Row3(y, L"GPU", C_GPU, big.s, sec.n ? sec.s : nullptr, C_TEMP);
-        Sb b; if (s.vramTotal > 0) b.t(L"VRAM ").f1(s.vramUsed).t(L" / ").f1(s.vramTotal).t(L" GB");
-        if (Has(s.gpuWatt) && s.gpuWatt > 0) b.sep().r(s.gpuWatt).t(L" W");
-        if (!b.n) b.t(s.gpuName);
-        Text(F_L2, X, y + 42, b.s, C_MUTED, false, 180);
-        if (s.vramTotal > 0) {                                                      // come la barra della memoria: alta 8, la parte libera nello stesso colore, tenue
-            const float used = floorf(GW * Clampf(s.vramUsed / s.vramTotal, 0, 1) + .5f);
-            R(GX, y + 38, used, 8, C_GPU); R(GX + used + 1, y + 38, GW - used - 1, 8, C_GPU, .1f);
-        }
-    } else Row3(y, L"GPU", C_GPU, L"\x2014", nullptr, C_TEMP);
-    Lane(GX, y, GW, LH, s.hGpu, C_GPU, 2, s.hGt);
-    ScaleLabel(GX, y, L"100");
+    if (l.on[2]) {
+        if (s.gpuOk) {
+            Level(y, LH, s.gpu / 100, MaxOf(s.hGpu) / 100, C_GPU);
+            Sb big, sec; big.r(s.gpu).c(L'%'); if (Has(s.gpuTemp)) sec.r(s.gpuTemp).t(L"\x00B0" L"C");
+            Row3(y, L"GPU", C_GPU, big.s, sec.n ? sec.s : nullptr, C_TEMP);
+            Sb b; if (s.vramTotal > 0) b.t(L"VRAM ").f1(s.vramUsed).t(L" / ").f1(s.vramTotal).t(L" GB");
+            if (Has(s.gpuWatt) && s.gpuWatt > 0) b.sep().r(s.gpuWatt).t(L" W");
+            if (!b.n) b.t(s.gpuName);
+            Text(F_L2, X, y + 42, b.s, C_MUTED, false, 180);
+            if (s.vramTotal > 0) {                                                  // come la barra della memoria: alta 8, la parte libera nello stesso colore, tenue
+                const float used = floorf(GW * Clampf(s.vramUsed / s.vramTotal, 0, 1) + .5f);
+                R(GX, y + 38, used, 8, C_GPU); R(GX + used + 1, y + 38, GW - used - 1, 8, C_GPU, .1f);
+            }
+        } else Row3(y, L"GPU", C_GPU, L"\x2014", nullptr, C_TEMP);
+        Lane(GX, y, GW, LH, s.hGpu, C_GPU, 2, s.hGt);
+        ScaleLabel(GX, y, L"100");
+    }
     // NET
     y = l.yNet;
-    LevelPair(y, s.hDown, s.hUp, C_NET);
-    { Sb a, b; a.rate(s.down); b.rate(s.up); RowPair(y, L"NET", C_NET, a.s, b.s); }
-    Mirror(GX, y, GW, LH, s.hDown, s.hUp, C_NET, 3);
-    { Sb b; b.t(s.adapter); if (Has(s.pingMs)) b.sep().t(L"ping ").r(s.pingMs).t(L" ms"); Text(F_L2, X, y + 43, b.s, C_MUTED, false, 180); }
-    { Sb b; if (s.localIp[0]) b.t(L"local ").t(s.localIp); if (s.publicIp[0]) b.sep().t(L"pub ").t(s.publicIp); Text(F_L2, GX, y + 43, b.s, C_MUTED, false, GW); }
+    if (l.on[3]) {
+        LevelPair(y, s.hDown, s.hUp, C_NET);
+        { Sb a, b; a.rate(s.down); b.rate(s.up); RowPair(y, L"NET", C_NET, a.s, b.s); }
+        Mirror(GX, y, GW, LH, s.hDown, s.hUp, C_NET, 3);
+        { Sb b; b.t(s.adapter); if (Has(s.pingMs)) b.sep().t(L"ping ").r(s.pingMs).t(L" ms"); Text(F_L2, X, y + 43, b.s, C_MUTED, false, 180); }
+        { Sb b; if (s.localIp[0]) b.t(L"local ").t(s.localIp); if (s.publicIp[0]) b.sep().t(L"pub ").t(s.publicIp); Text(F_L2, GX, y + 43, b.s, C_MUTED, false, GW); }
+    }
     // DSK
     y = l.yDsk;
-    LevelPair(y, s.hDr, s.hDw, C_DSK);
-    { Sb a, b; a.rate(s.dr); b.rate(s.dw); RowPair(y, L"DSK", C_DSK, a.s, b.s); }
-    Mirror(GX, y, GW, LH, s.hDr, s.hDw, C_DSK, 4);
+    if (l.on[4]) {
+        LevelPair(y, s.hDr, s.hDw, C_DSK);
+        { Sb a, b; a.rate(s.dr); b.rate(s.dw); RowPair(y, L"DSK", C_DSK, a.s, b.s); }
+        Mirror(GX, y, GW, LH, s.hDr, s.hDw, C_DSK, 4);
+    }
     // dischi: una riga per disco, il testo in una colonna larga quanto il più lungo, così le barre sono lunghe uguale
     y = l.yDrives;
     Sb dv[MAXDRIVE]; float dw = 0;
     for (int i = 0; i < s.ndrive; i++) { dv[i].gb(s.drives[i].freeGb).t(L" free of ").gb(s.drives[i].totalGb); float w = TextW(F_MONO, dv[i].s); if (w > dw) dw = w; }
     const float bw = floorf(RW - 30 - dw - 8);
-    for (int i = 0; i < s.ndrive; i++) {
+    for (int i = 0; l.drivesOn && i < s.ndrive; i++) {
         float mid = y + i * l.rowH + l.rowH / 2, used = s.drives[i].totalGb > 0 ? 1 - s.drives[i].freeGb / s.drives[i].totalGb : 0;
         Text(F_TEXT, X, mid, s.drives[i].name, C_TEXT2);
         Text(F_MONO, X + RW, mid, dv[i].s, C_TEXT2, true);
@@ -767,8 +788,10 @@ static void DrawPanel(const State& s, const Ui& ui, float W, float H)
         R(X + 30, floorf(mid - 2.5f), bw, 5, C_LINESOFT); R(X + 30, floorf(mid - 2.5f), floorf(bw * Clampf(used, 0, 1) + .5f), 5, used < kDriveFull ? C_MUTED : C_DSK);
     }
     if (s.nas) NasBox(X, l.yNas, RW, l.rowH, s, ui.hotRegion == RG_NAS);
-    TopRows(X, l.yTop, l.tw, l.rowH, s.topCpu, s.nTopCpu, true, ui.hotRegion >= RG_TOPCPU && ui.hotRegion < RG_TOPCPU + NTOP ? ui.hotRegion - RG_TOPCPU : -1);
-    TopRows(X + RW - l.tw, l.yTop, l.tw, l.rowH, s.topRam, s.nTopRam, false, ui.hotRegion >= RG_TOPRAM && ui.hotRegion < RG_TOPRAM + NTOP ? ui.hotRegion - RG_TOPRAM : -1);
+    if (l.topOn) {
+        TopRows(X, l.yTop, l.tw, l.rowH, s.topCpu, s.nTopCpu, true, ui.hotRegion >= RG_TOPCPU && ui.hotRegion < RG_TOPCPU + NTOP ? ui.hotRegion - RG_TOPCPU : -1);
+        TopRows(X + RW - l.tw, l.yTop, l.tw, l.rowH, s.topRam, s.nTopRam, false, ui.hotRegion >= RG_TOPRAM && ui.hotRegion < RG_TOPRAM + NTOP ? ui.hotRegion - RG_TOPRAM : -1);
+    }
     if (ui.cross > 0 && ui.cross <= HIST) Cross(s, l, ui.cross - 1);
     if (ui.picker) DrawPicker(W, ui.hotArrow);
 }
@@ -918,19 +941,22 @@ bool DrawToDc(HDC memdc, int w, int h, float dpi, const State& s, const Ui& ui)
 // ---- la finestra delle impostazioni (popups.cpp; era «Aspetto», e i nomi qui dentro sono rimasti): cinque riquadri con la legenda
 // sulla cornice, come quelli degli elenchi. I colori sono cinque tessere in fila col nome dentro; le altre scelte una riga l'una,
 // con un cerchio pieno su quella in uso ----
-static const float kApW = 372, kApH = 332;
+// La terza colonna ha le caselle: le sezioni del pannello che si vedono, e sotto i dischi che si vedono (quelli che ci sono adesso,
+// fino a sei: il riquadro è alto quanto serve, e senza dischi non c'è)
+static const float kApW = 551, kApH = 356;
 struct ApBox { float x, y, w, h; const wchar_t* legend; };
 static const ApBox kApBox[AP_GROUPS] = { { 14, 20, 344, 54, L"ACCENT" }, { 14, 92, 165, 92, L"THEME" }, { 193, 92, 165, 92, L"TRANSPARENCY" }, { 14, 202, 165, 68, L"DENSITY" },
-                                         { 193, 202, 165, 116, L"GRAPHS SHOW" } };
+                                         { 193, 202, 165, 116, L"GRAPHS SHOW" }, { 372, 20, 165, 140, L"SECTIONS SHOWN" }, { 372, 178, 165, 20, L"DRIVES SHOWN" } };
 static const wchar_t* const kApLabel[AP_GROUPS][NACCENT] = {
     { L"green", L"amber", L"cyan", L"lime", L"Windows" }, { L"Dark", L"Light", L"Follow Windows" }, { L"Off", L"Low", L"High" }, { L"Compact", L"Comfortable" },
-    { L"The last minute", L"5 minutes", L"15 minutes", L"1 hour" } };
-static const int kApCount[AP_GROUPS] = { NACCENT, 3, 3, 2, 4 };
+    { L"The last minute", L"5 minutes", L"15 minutes", L"1 hour" }, { L"Graphics card", L"Network", L"Disk activity", L"Drives", L"Top programs" } };
+static const int kApCount[AP_GROUPS] = { NACCENT, 3, 3, 2, 4, NHIDE, 0 };
 struct ApOpt { int group, value; float x, y, w, h; };
-static int ApOptions(ApOpt* o)
+enum { APOPT = 32 };
+static int ApOptions(ApOpt* o, int ndrive)
 {
     int n = 0;
-    for (int g = 0; g < AP_GROUPS; g++) for (int v = 0; v < kApCount[g]; v++) {
+    for (int g = 0; g < AP_GROUPS; g++) for (int v = 0; v < (g == AP_DRIVES ? ndrive : kApCount[g]); v++) {
         const ApBox& b = kApBox[g]; ApOpt& p = o[n++]; p.group = g; p.value = v;
         if (g == AP_ACCENT) { p.w = 56; p.h = 30; p.x = b.x + 12 + v * 66.f; p.y = b.y + 12; }
         else { p.x = b.x + 1; p.w = b.w - 2; p.h = 24; p.y = b.y + 12 + v * 24.f; }
@@ -940,7 +966,8 @@ static int ApOptions(ApOpt* o)
 void AppearanceSize(float& w, float& h) { w = kApW; h = kApH; }
 int AppearanceAt(float x, float y)
 {
-    ApOpt o[24]; const int n = ApOptions(o);
+    Appearance a; AppearanceGet(a);                                                  // quanti dischi ci sono lo sa lei
+    ApOpt o[APOPT]; const int n = ApOptions(o, a.ndrive);
     for (int i = 0; i < n; i++) if (x >= o[i].x && x < o[i].x + o[i].w && y >= o[i].y && y < o[i].y + o[i].h) return o[i].group * 16 + o[i].value;
     return -1;
 }
@@ -948,11 +975,22 @@ void AppearancePaint(HDC dc, int wpx, int hpx, float dpi, const Appearance& a)
 {
     if (!PopBegin(dc, wpx, hpx, dpi)) return;
     g_rt->Clear(Col(C_BG));
-    for (int g = 0; g < AP_GROUPS; g++) LegendFrame(kApBox[g].x, kApBox[g].y, kApBox[g].w, kApBox[g].h, kApBox[g].legend);
-    ApOpt o[24]; const int n = ApOptions(o);
+    for (int g = 0; g < AP_GROUPS; g++) {
+        if (g == AP_DRIVES) { if (a.ndrive) LegendFrame(kApBox[g].x, kApBox[g].y, kApBox[g].w, 12 + a.ndrive * 24.f + 8, kApBox[g].legend); }
+        else LegendFrame(kApBox[g].x, kApBox[g].y, kApBox[g].w, kApBox[g].h, kApBox[g].legend);
+    }
+    ApOpt o[APOPT]; const int n = ApOptions(o, a.ndrive);
     for (int i = 0; i < n; i++) {
-        const ApOpt& p = o[i]; const wchar_t* label = kApLabel[p.group][p.value];
-        const bool on = a.value[p.group] == p.value, hot = a.hot == p.group * 16 + p.value;
+        const ApOpt& p = o[i]; const bool box = p.group == AP_SECTIONS || p.group == AP_DRIVES;
+        const wchar_t* label = p.group == AP_DRIVES ? a.drive[p.value] : kApLabel[p.group][p.value];
+        const bool on = box ? (a.value[p.group] >> p.value & 1) != 0 : a.value[p.group] == p.value, hot = a.hot == p.group * 16 + p.value;
+        if (box) {                                                                   // una casella: quadrata, piena quando la cosa si vede
+            if (hot) R(p.x + 3, p.y, p.w - 6, p.h, C_TEXT, .07f);
+            const float bx = p.x + 11, by = floorf(p.y + p.h / 2 - 5);
+            Frame(bx, by, 10, 10, on ? C_ACCENT : C_MUTED); if (on) R(bx + 3, by + 3, 4, 4, C_ACCENT);
+            Text(F_TEXT, p.x + 30, p.y + p.h / 2, label, on ? C_TEXT : C_TEXT2);
+            continue;
+        }
         if (p.group == AP_ACCENT) {                                                  // la tessera in uso ha una cornice staccata, nel colore del testo
             const unsigned c = a.swatch[p.value];
             R(p.x, p.y, p.w, p.h, c);

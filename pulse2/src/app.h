@@ -212,6 +212,9 @@ void DrawResize(HWND hwnd);
 void DrawThemeChanged();                                                             // il tema è cambiato: si rifanno letto puntinato e sfumature
 void DrawSetAccent(unsigned dark, unsigned lightBase);                               // l'accento nel tema scuro, e il colore da cui si ricava quello del chiaro
 void DrawSetDensity(int density);                                                    // 0 compatta, 1 comoda: cambia l'altezza del pannello
+// le sezioni che le impostazioni nascondono: il pannello si accorcia. CPU e memoria ci sono sempre
+enum { HIDE_GPU = 1, HIDE_NET = 2, HIDE_DSK = 4, HIDE_DRIVES = 8, HIDE_TOP = 16, NHIDE = 5 };
+void DrawSetHidden(int mask);
 void DrawPaint(HWND hwnd, const State& s, const Ui& ui);
 bool DrawToDc(HDC memdc, int w, int h, float dpi, const State& s, const Ui& ui);     // una resa fuori schermo, senza finestra; w e h in pixel
 
@@ -223,7 +226,9 @@ enum { ID_SHOW = 1, ID_DARK, ID_LIGHT, ID_FOLLOW, ID_TOPMOST, ID_AUTOSTART, ID_E
        ID_P_OPEN = 20, ID_P_PROPS, ID_P_END, ID_P_SEARCH,                            // il menu di un programma di Top CPU o Top RAM
        ID_ACCENT = 30, ID_OPACITY = 40, ID_DENSITY = 50,                             // + la scelta, dalla finestra delle impostazioni
        ID_NAS_ON = 60, ID_NAS_OFF,
-       ID_SCALE = 70 };                                                              // + la scala dei grafici, dalla stessa finestra
+       ID_SCALE = 70,                                                                // + la scala dei grafici, dalla stessa finestra
+       ID_SECTION = 80,                                                              // + la sezione (0..NHIDE-1) da mostrare o nascondere
+       ID_DRIVE = 90 };                                                              // + il disco (la sua posizione tra quelli che ci sono) da mostrare o nascondere
 enum { MI_ITEM, MI_SEP, MI_HEAD };                                                   // una voce, una riga di separazione, un titolo che non si sceglie
 struct MenuItem { int kind, id; bool checked; wchar_t text[40]; };
 struct Menu {
@@ -248,9 +253,11 @@ bool MenuIsOpen();
 void PopupsRedraw();                                                                 // il tema è cambiato
 
 // ---- la finestra Aspetto: accento, tema, trasparenza e densità. Ogni scelta vale subito e resta salvata ----
-enum { AP_ACCENT, AP_THEME, AP_OPACITY, AP_DENSITY, AP_SCALE, AP_GROUPS };
+// I primi cinque gruppi hanno una scelta sola (value è quella in uso); gli ultimi due sono caselle, ognuna per conto suo (value è
+// la maschera di quelle spuntate): le sezioni del pannello e i dischi che ci sono, coi loro nomi in drive[]
+enum { AP_ACCENT, AP_THEME, AP_OPACITY, AP_DENSITY, AP_SCALE, AP_SECTIONS, AP_DRIVES, AP_GROUPS };
 enum { NACCENT = 5 };                                                                // verde, ambra, ciano, lime (quelli di Reticle), e il colore di Windows
-struct Appearance { int value[AP_GROUPS]; int hot; unsigned swatch[NACCENT]; };      // hot: gruppo * 16 + scelta sotto il mouse, -1 nessuna
+struct Appearance { int value[AP_GROUPS]; int hot; unsigned swatch[NACCENT]; wchar_t drive[MAXDRIVE][4]; int ndrive; };   // hot: gruppo * 16 + scelta sotto il mouse, -1 nessuna
 void AppearanceGet(Appearance& a);                                                   // le scelte in uso (main.cpp)
 void AppearanceSize(float& w, float& h);
 int AppearanceAt(float x, float y);                                                  // gruppo * 16 + scelta a quel punto, -1 se non c'è

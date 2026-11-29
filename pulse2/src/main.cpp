@@ -100,8 +100,21 @@ static int Px(HWND hwnd, float units) { return (int)(units * Scale(hwnd) + .5f);
 // tema: 0 scuro, 1 chiaro, 2 come Windows; accento: 0..3 quelli di Reticle, 4 quello di Windows; trasparenza: 0 nessuna, 1 bassa,
 // 2 alta; densità: 0 compatta, 1 comoda
 // scala dei grafici: 0 l'ultimo minuto, 1 cinque minuti, 2 quindici, 3 un'ora
-struct Settings { bool have; int left, top, width; bool visible, topmost; int theme, accent, opacity, density, scale; };
-static Settings g_set = { false, 0, 0, PANEL_W, true, true, 0, 0, 0, 0, 0 };
+// hide: le sezioni nascoste (HIDE_...); hideDrives: i dischi nascosti, un bit per lettera (A = 1)
+struct Settings { bool have; int left, top, width; bool visible, topmost; int theme, accent, opacity, density, scale, hide, hideDrives; };
+static Settings g_set = { false, 0, 0, PANEL_W, true, true, 0, 0, 0, 0, 0, 0, 0 };
+
+// I dischi che ci sono, prima che le impostazioni ne nascondano qualcuno: la finestra delle impostazioni li elenca tutti. Le letture
+// lente riportano l'elenco intero a ogni secondo, e a ogni secondo da quello del pannello escono i nascosti
+static Drive g_allDrives[MAXDRIVE]; static int g_nAllDrives;
+static int DriveBit(const Drive& d) { const wchar_t c = d.name[0]; return c >= L'A' && c <= L'Z' ? c - L'A' : c >= L'a' && c <= L'z' ? c - L'a' : -1; }
+static void FilterDrives(State& s)
+{
+    CopyMemory(g_allDrives, s.drives, sizeof(g_allDrives)); g_nAllDrives = s.ndrive;
+    int n = 0;
+    for (int i = 0; i < g_nAllDrives; i++) { const int k = DriveBit(g_allDrives[i]); if (k < 0 || !(g_set.hideDrives >> k & 1)) s.drives[n++] = g_allDrives[i]; }
+    s.ndrive = n;
+}
 
 static bool SettingsPath(wchar_t* path, bool create)
 {
@@ -191,6 +204,7 @@ static void SettingsLoad()
         else if (!lstrcmpA(key, "topmost")) g_set.topmost = v != 0; else if (!lstrcmpA(key, "theme")) g_set.theme = v;
         else if (!lstrcmpA(key, "accent")) g_set.accent = v; else if (!lstrcmpA(key, "opacity")) g_set.opacity = v;
         else if (!lstrcmpA(key, "density")) g_set.density = v; else if (!lstrcmpA(key, "scale")) g_set.scale = v;
+        else if (!lstrcmpA(key, "hide")) g_set.hide = v & ((1 << NHIDE) - 1); else if (!lstrcmpA(key, "hide_drives")) g_set.hideDrives = v & 0x3FFFFFF;
     }
     if (g_set.width < 300 || g_set.width > 1600) g_set.width = PANEL_W;
     if (g_set.theme < 0 || g_set.theme > 2) g_set.theme = 0;
@@ -208,8 +222,8 @@ static void SettingsSave()
     if (was != INVALID_HANDLE_VALUE) { ReadFile(was, old, sizeof(old) - 1, &got, nullptr); CloseHandle(was); }
     old[got] = 0;
     RECT rc; GetWindowRect(g_hwnd, &rc); g_set.left = rc.left; g_set.top = rc.top;
-    int n = wsprintfA(buf, "left=%d\ntop=%d\nwidth=%d\nvisible=%d\ntopmost=%d\ntheme=%d\naccent=%d\nopacity=%d\ndensity=%d\nscale=%d\n",
-                      g_set.left, g_set.top, g_set.width, g_set.visible, g_set.topmost, g_set.theme, g_set.accent, g_set.opacity, g_set.density, g_set.scale);
+    int n = wsprintfA(buf, "left=%d\ntop=%d\nwidth=%d\nvisible=%d\ntopmost=%d\ntheme=%d\naccent=%d\nopacity=%d\ndensity=%d\nscale=%d\nhide=%d\nhide_drives=%d\n",
+                      g_set.left, g_set.top, g_set.width, g_set.visible, g_set.topmost, g_set.theme, g_set.accent, g_set.opacity, g_set.density, g_set.scale, g_set.hide, g_set.hideDrives);
     for (const char* p = old; *p;) {
         const char* line = p; while (*p && *p != '\n') p++;
         int len = (int)(p - line); if (*p) p++;
@@ -523,6 +537,12 @@ static void ApplyOpacity(HWND hwnd)
     RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_FRAME);
 }
 // Densità: più aria tra le metriche e righe più alte negli elenchi; il testo resta della stessa misura. Cambia l'altezza del pannello
+// Sezioni e dischi che si vedono: il pannello si accorcia o si allunga, e le zone dei tooltip si spostano con lui
+static void ApplyHidden()
+{
+    DrawSetHidden(g_set.hide);
+    if (g_hwnd) { FitHeight(g_hwnd); RegionsLayout(g_hwnd); InvalidateRect(g_hwnd, nullptr, FALSE); }
+}
 static void ApplyDensity()
 {
     DrawSetDensity(g_set.density);
@@ -531,6 +551,9 @@ static void ApplyDensity()
 void AppearanceGet(Appearance& a)
 {
     a.value[AP_ACCENT] = g_set.accent; a.value[AP_THEME] = g_set.theme; a.value[AP_OPACITY] = g_set.opacity; a.value[AP_DENSITY] = g_set.density; a.value[AP_SCALE] = g_set.scale; a.hot = -1;
+    // le caselle: spuntata vuol dire che si vede
+    a.value[AP_SECTIONS] = ~g_set.hide & ((1 << NHIDE) - 1); a.value[AP_DRIVES] = 0; a.ndrive = g_nAllDrives;
+    for (int i = 0; i < g_nAllDrives; i++) { lstrcpynW(a.drive[i], g_allDrives[i].name, 4); const int k = DriveBit(g_allDrives[i]); if (k < 0 || !(g_set.hideDrives >> k & 1)) a.value[AP_DRIVES] |= 1 << i; }
     for (int i = 0; i < NACCENT - 1; i++) a.swatch[i] = kAccent[i][0];
     a.swatch[NACCENT - 1] = WindowsAccent();
 }
@@ -668,6 +691,11 @@ static void Command(HWND hwnd, int id)
         else if (id >= ID_DENSITY && id < ID_DENSITY + 2) { g_set.density = id - ID_DENSITY; ApplyDensity(); SettingsSave(); }
         // la scala dei grafici: i punti si rifanno subito dai secondi dell'ultima ora, e col righello cambiano le parti fisse
         else if (id >= ID_SCALE && id < ID_SCALE + 4) { g_set.scale = id - ID_SCALE; MetricsSetScale(g_state, g_set.scale); InvalidateRect(hwnd, nullptr, FALSE); SettingsSave(); }
+        else if (id >= ID_SECTION && id < ID_SECTION + NHIDE) { g_set.hide ^= 1 << (id - ID_SECTION); ApplyHidden(); SettingsSave(); }
+        else if (id >= ID_DRIVE && id < ID_DRIVE + g_nAllDrives) {                  // il disco torna o sparisce subito, senza aspettare il prossimo secondo
+            const int k = DriveBit(g_allDrives[id - ID_DRIVE]);
+            if (k >= 0) { g_set.hideDrives ^= 1 << k; CopyMemory(g_state.drives, g_allDrives, sizeof(g_allDrives)); g_state.ndrive = g_nAllDrives; FilterDrives(g_state); ApplyHidden(); SettingsSave(); }
+        }
     }
 }
 static void Button(HWND hwnd, int k)
@@ -755,7 +783,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         }
         if (wp == TIMER_GPU) { KillTimer(hwnd, TIMER_GPU); Restart(hwnd); return 0; }
-        MetricsTick(g_state); SlowCopy(g_state); SensorsExchange(g_state); NasTick(g_state); FitHeight(hwnd);
+        MetricsTick(g_state); SlowCopy(g_state); FilterDrives(g_state); SensorsExchange(g_state); NasTick(g_state); FitHeight(hwnd);
         static ULONGLONG minute; if (g_state.uptimeSec / 60 != minute) { minute = g_state.uptimeSec / 60; RegionsLayout(hwnd); }   // la riga della testata si allunga coi minuti
         // nascosto nel tray, a schermo bloccato o spento legge, così il minuto è pronto quando torna, ma non disegna
         if (IsWindowVisible(hwnd) && !g_locked && !g_displayOff) InvalidateRect(hwnd, nullptr, FALSE);
@@ -883,7 +911,7 @@ static void ReadOnce()
 {
     MetricsInit(g_state); SlowOnce();
     Sleep(1000);
-    MetricsTick(g_state); SlowOnce(); SlowCopy(g_state);
+    MetricsTick(g_state); SlowOnce(); SlowCopy(g_state); FilterDrives(g_state);
 }
 
 static int Shot(const wchar_t* arg)
@@ -998,7 +1026,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int)
     if (const wchar_t* p = Find(cmd, L"--opacity")) { g_set.opacity = ReadInt(p); if (g_set.opacity < 0 || g_set.opacity > 2) g_set.opacity = 0; }
     if (const wchar_t* p = Find(cmd, L"--density")) g_set.density = ReadInt(p) == 1;
     if (const wchar_t* p = Find(cmd, L"--scale")) { g_set.scale = ReadInt(p); if (g_set.scale < 0 || g_set.scale > 3) g_set.scale = 0; }
-    ApplyTheme(); ApplyAccent(); DrawSetDensity(g_set.density); MetricsSetScale(g_state, g_set.scale);
+    if (const wchar_t* p = Find(cmd, L"--hide")) g_set.hide = ReadInt(p) & ((1 << NHIDE) - 1);
+    ApplyTheme(); ApplyAccent(); DrawSetDensity(g_set.density); MetricsSetScale(g_state, g_set.scale); DrawSetHidden(g_set.hide);
     if (const wchar_t* p = Find(cmd, L"--shot")) return Shot(p);
     if (const wchar_t* p = Find(cmd, L"--dump")) return Dump(p);
 
