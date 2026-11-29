@@ -401,8 +401,10 @@ static void TipText(int region, Lb& b)
         }
         return;
     case RG_GPU:
-        if (!s.gpuOk) { b.t(L"No graphics card read: this build reads NVIDIA cards only."); return; }
+        if (!s.gpuOk) { b.t(L"No graphics card could be read."); return; }
         b.t(s.gpuName);
+        // letta da Windows e non dalla libreria NVIDIA: lo si dice, perché mancano consumo e frequenze
+        if (!Has(s.gpuWatt)) b.t(s.gpuShared ? L"\nRead from Windows, as Task Manager does. An integrated card: the memory is the PC's that it uses." : L"\nRead from Windows, as Task Manager does: no power figure.");
         if (s.gpuClock > 0) b.t(L"\nCore clock ").r(s.gpuClock).t(L" MHz");
         if (s.gpuMemClock > 0) b.t(L"\nMemory clock ").r(s.gpuMemClock).t(L" MHz");
         return;
@@ -969,7 +971,7 @@ static int Dump(const wchar_t* arg)
     DumpLine(f, b.clear().t(L"ram_avail_gb ").f2(s.ramAvail));
     DumpLine(f, b.clear().t(L"ram_parts ").i(s.ramParts).t(L" in_use ").f2(s.ramInUse).t(L" modified ").f2(s.ramModified).t(L" standby ").f2(s.ramStandby).t(L" free ").f2(s.ramFree));
     DumpLine(f, b.clear().t(L"gpu_ok ").i(s.gpuOk).t(L" load ").r(s.gpu).t(L" temp ").r(Has(s.gpuTemp) ? s.gpuTemp : 0).t(L" watt ").f1(Has(s.gpuWatt) ? s.gpuWatt : 0)
-                 .t(L" vram ").f2(s.vramUsed).t(L" / ").f2(s.vramTotal).t(L" clock ").r(s.gpuClock).t(L" memclock ").r(s.gpuMemClock).t(L" name ").t(s.gpuName));
+                 .t(s.gpuShared ? L" shared " : L" vram ").f2(s.vramUsed).t(L" / ").f2(s.vramTotal).t(L" clock ").r(s.gpuClock).t(L" memclock ").r(s.gpuMemClock).t(L" name ").t(s.gpuName));
     DumpLine(f, b.clear().t(L"net_down_bps ").r(s.down).t(L" up_bps ").r(s.up));
     DumpLine(f, b.clear().t(L"disk_read_bps ").r(s.dr).t(L" write_bps ").r(s.dw));
     DumpLine(f, b.clear().t(L"adapter ").t(s.adapter).t(L" local ").t(s.localIp).t(L" ping_ms ").r(Has(s.pingMs) ? s.pingMs : 0).t(Has(s.pingMs) ? L"" : L" (none)"));

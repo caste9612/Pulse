@@ -11,11 +11,14 @@
 #include <powrprof.h>
 #include <perflib.h>
 #include <wlanapi.h>
+#include <dxgi.h>
+#include <d3dkmthk.h>
 
 struct SlowData {
     bool gpuOk; float gpu, gpuTemp, gpuWatt, vramUsed, vramTotal, gpuClock, gpuMemClock; wchar_t gpuName[64];
     float cpuGhz; int clockKind;
     wchar_t adapter[16], localIp[48], publicIp[48]; float pingMs;
+    bool gpuShared;                      // la memoria mostrata è quella del PC che la scheda usa (una scheda integrata), non la sua
     bool wifi; wchar_t ssid[33]; int wifiSignal;   // la scheda che porta fuori è senza fili; il nome della sua rete e il segnale 0..100 (-1 non si sa)
     Drive drives[MAXDRIVE]; int ndrive;
     Program topCpu[NTOP], topRam[NTOP]; int nTopCpu, nTopRam;
@@ -172,21 +175,88 @@ static bool NvReadUnsafe(SlowData& d)
     d.gpuMemClock = g_nv.clock && g_nv.clock(g_nv.dev, 2, &v) == 0 ? (float)v : 0;
     return true;
 }
+// ---------------------------------------------------------------------------------------------------------------------------
+// Le altre schede video (AMD, Intel, quelle integrate), e una NVIDIA rimasta senza la sua libreria: quello che Windows sa di ogni
+// scheda, lo stesso che mostra Gestione attività, senza diritti e senza librerie di nessuno. La scheda è quella con più memoria
+// sua tra quelle vere (DXGI); di lei si leggono dal kernel grafico (D3DKMT):
+//   - il carico: per ogni suo motore il tempo passato a lavorare; il carico è quello del motore più occupato, come in Gestione
+//     attività;
+//   - la memoria: quella dei suoi segmenti; una scheda integrata ha poca memoria sua e usa quella del PC, e allora si mostra quella;
+//   - la temperatura, dove il driver la dichiara (da Windows 10 1803); spesso le integrate non la dichiarano.
+// Il consumo in watt Windows non lo sa: resta vuoto, e la stima del PC lo dice.
+static struct { bool tried, ok, shared; LUID luid; D3DKMT_HANDLE h; float totalGb; wchar_t name[64]; LONGLONG run[32], at; int nodes; } g_gen;
+static bool GenericOpen()
+{
+    IDXGIFactory1* f = nullptr; if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), (void**)&f))) return false;
+    wchar_t pick[8]; const int want = GetEnvironmentVariableW(L"PULSE_GPU", pick, 8) ? pick[0] - L'0' : -1;   // per le prove: la scheda numero n (0, 1...)
+    DXGI_ADAPTER_DESC1 best = {}; bool found = false; int index = 0;
+    for (UINT i = 0;; i++) {
+        IDXGIAdapter1* a = nullptr; if (f->EnumAdapters1(i, &a) != S_OK) break;
+        DXGI_ADAPTER_DESC1 desc; const bool real = SUCCEEDED(a->GetDesc1(&desc)) && !(desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE); a->Release();
+        if (!real) continue;                                                         // non quella finta di Windows, che disegna con la CPU
+        if (want >= 0 ? index == want : (!found || desc.DedicatedVideoMemory > best.DedicatedVideoMemory)) { best = desc; found = true; }
+        index++;
+    }
+    f->Release();
+    if (!found) return false;
+    D3DKMT_OPENADAPTERFROMLUID open = {}; open.AdapterLuid = best.AdapterLuid;
+    if (D3DKMTOpenAdapterFromLuid(&open) != 0) return false;
+    g_gen.h = open.hAdapter; g_gen.luid = best.AdapterLuid; lstrcpynW(g_gen.name, best.Description, 64);
+    g_gen.shared = best.DedicatedVideoMemory < (1ull << 30);                         // meno di 1 GB suo: è un'integrata
+    g_gen.totalGb = (float)((g_gen.shared ? best.SharedSystemMemory : best.DedicatedVideoMemory) / 1073741824.0);
+    return true;
+}
+static bool GenericRead(SlowData& d)
+{
+    D3DKMT_QUERYSTATISTICS q = {}; q.Type = D3DKMT_QUERYSTATISTICS_ADAPTER; q.AdapterLuid = g_gen.luid;
+    if (D3DKMTQueryStatistics(&q) != 0) return false;
+    const UINT nodes = q.QueryResult.AdapterInformation.NodeCount, segments = q.QueryResult.AdapterInformation.NbSegments;
+    LARGE_INTEGER now, freq; QueryPerformanceCounter(&now); QueryPerformanceFrequency(&freq);
+    const LONGLONG at = (LONGLONG)((double)now.QuadPart / (double)freq.QuadPart * 1e7);   // in unità da 100 ns, come i tempi dei motori
+    float load = 0;
+    for (UINT n = 0; n < nodes && n < 32; n++) {
+        D3DKMT_QUERYSTATISTICS qn = {}; qn.Type = D3DKMT_QUERYSTATISTICS_NODE; qn.AdapterLuid = g_gen.luid; qn.QueryNode.NodeId = n;
+        if (D3DKMTQueryStatistics(&qn) != 0) continue;
+        const LONGLONG run = qn.QueryResult.NodeInformation.GlobalInformation.RunningTime.QuadPart;
+        if (g_gen.at && at > g_gen.at && (int)n < g_gen.nodes) { const float u = (float)(run - g_gen.run[n]) * 100 / (float)(at - g_gen.at); if (u > load) load = u; }
+        g_gen.run[n] = run;
+    }
+    g_gen.nodes = nodes < 32 ? (int)nodes : 32; g_gen.at = at;                       // la prima lettura dà solo il punto di partenza
+    ULONGLONG own = 0, borrowed = 0;
+    for (UINT s = 0; s < segments; s++) {
+        D3DKMT_QUERYSTATISTICS qs = {}; qs.Type = D3DKMT_QUERYSTATISTICS_SEGMENT; qs.AdapterLuid = g_gen.luid; qs.QuerySegment.SegmentId = s;
+        if (D3DKMTQueryStatistics(&qs) != 0) continue;
+        if (qs.QueryResult.SegmentInformation.Aperture) borrowed += qs.QueryResult.SegmentInformation.BytesResident; else own += qs.QueryResult.SegmentInformation.BytesResident;
+    }
+    D3DKMT_ADAPTER_PERFDATA perf = {}; D3DKMT_QUERYADAPTERINFO qi = {};
+    qi.hAdapter = g_gen.h; qi.Type = KMTQAITYPE_ADAPTERPERFDATA; qi.pPrivateDriverData = &perf; qi.PrivateDriverDataSize = sizeof(perf);
+    const bool hasPerf = D3DKMTQueryAdapterInfo(&qi) == 0;
+    d.gpu = Clampf(load, 0, 100); d.gpuWatt = NONE; d.gpuClock = d.gpuMemClock = 0;
+    d.gpuTemp = hasPerf && perf.Temperature > 0 && perf.Temperature < 1500 ? perf.Temperature / 10.f : NONE;   // in decimi di grado; 0 = non dichiarata
+    d.gpuShared = g_gen.shared; d.vramUsed = (float)((g_gen.shared ? borrowed : own) / 1073741824.0); d.vramTotal = g_gen.totalGb;
+    lstrcpynW(d.gpuName, g_gen.name, 64);
+    return true;
+}
+
 static volatile LONG g_gpuOff;
 void SlowGpuOff() { InterlockedExchange(&g_gpuOff, 1); }
 static void ReadGpu(SlowData& d)
 {
-    if (g_gpuOff) g_nv.dead = true;
+    if (g_gpuOff) { g_nv.dead = true; d.gpuOk = false; return; }                     // il pannello sta per ripartire: non si chiama più nessuna scheda
     if (!g_nv.tried && GetEnvironmentVariableW(L"PULSE_NO_NVML", nullptr, 0)) g_nv.dead = true;   // come in Pulse 1.x: per provare senza NVML
-    if (g_nv.dead) { d.gpuOk = false; return; }
-    bool ok = false;
-    __try {
-        if (!g_nv.tried) { g_nv.tried = true; if (!NvOpenUnsafe()) g_nv.dead = true; }
-        if (!g_nv.dead) ok = NvReadUnsafe(d);
-    } __except (EXCEPTION_EXECUTE_HANDLER) { g_nv.dead = true; LogLine("NVML: a call crashed, GPU readings off until restart"); }
-    if (!ok && !g_nv.dead && !g_nv.dev) g_nv.dead = true;
-    d.gpuOk = ok;
-    if (ok && !d.gpuName[0]) MultiByteToWideChar(CP_UTF8, 0, g_nv.name, -1, d.gpuName, 64);
+    if (!g_nv.dead) {
+        bool ok = false;
+        __try {
+            if (!g_nv.tried) { g_nv.tried = true; if (!NvOpenUnsafe()) g_nv.dead = true; }
+            if (!g_nv.dead) ok = NvReadUnsafe(d);
+        } __except (EXCEPTION_EXECUTE_HANDLER) { g_nv.dead = true; LogLine("NVML: a call crashed, GPU readings from Windows until restart"); }
+        if (!ok && !g_nv.dead && !g_nv.dev) g_nv.dead = true;
+        if (ok) { d.gpuOk = true; d.gpuShared = false; if (!d.gpuName[0]) MultiByteToWideChar(CP_UTF8, 0, g_nv.name, -1, d.gpuName, 64); return; }
+        if (!g_nv.dead) { d.gpuOk = false; return; }                                 // una lettura andata male: si riprova al prossimo giro
+    }
+    // senza la libreria NVIDIA (non c'è, è stata esclusa, o ha fatto cadere una chiamata): quello che Windows sa della scheda
+    if (!g_gen.tried) { g_gen.tried = true; g_gen.ok = GenericOpen(); if (g_gen.ok) LogLine("GPU: read from Windows (no NVIDIA library)"); }
+    d.gpuOk = g_gen.ok && GenericRead(d);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -459,7 +529,7 @@ void SlowCopy(State& s)
     EnterCriticalSection(&g_lock);
     const SlowData& d = g_data;
     s.gpuOk = d.gpuOk; s.gpu = d.gpu; s.gpuTemp = d.gpuTemp; s.gpuWatt = d.gpuWatt; s.vramUsed = d.vramUsed; s.vramTotal = d.vramTotal;
-    s.gpuClock = d.gpuClock; s.gpuMemClock = d.gpuMemClock; lstrcpynW(s.gpuName, d.gpuName, 64);
+    s.gpuClock = d.gpuClock; s.gpuMemClock = d.gpuMemClock; lstrcpynW(s.gpuName, d.gpuName, 64); s.gpuShared = d.gpuShared;
     s.cpuGhz = d.cpuGhz; s.clockKind = d.clockKind; s.pingMs = d.pingMs; s.nasUp = d.nasUp; s.nasFreeGb = d.nasFreeGb; s.nasTotalGb = d.nasTotalGb;
     lstrcpynW(s.adapter, d.adapter, 16); lstrcpynW(s.localIp, d.localIp, 48); lstrcpynW(s.publicIp, d.publicIp, 48);
     lstrcpynW(s.ssid, d.ssid, 33); s.wifiSignal = d.wifi ? d.wifiSignal : -1;

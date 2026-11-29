@@ -747,7 +747,7 @@ static void DrawPanel(const State& s, const Ui& ui, float W, float H)
             Level(y, LH, s.gpu / 100, MaxOf(s.hGpu) / 100, C_GPU);
             Sb big, sec; big.r(s.gpu).c(L'%'); if (Has(s.gpuTemp)) sec.r(s.gpuTemp).t(L"\x00B0" L"C");
             Row3(y, L"GPU", C_GPU, big.s, sec.n ? sec.s : nullptr, C_TEMP);
-            Sb b; if (s.vramTotal > 0) b.t(L"VRAM ").f1(s.vramUsed).t(L" / ").f1(s.vramTotal).t(L" GB");
+            Sb b; if (s.vramTotal > 0) b.t(s.gpuShared ? L"Shared " : L"VRAM ").f1(s.vramUsed).t(L" / ").f1(s.vramTotal).t(L" GB");
             if (Has(s.gpuWatt) && s.gpuWatt > 0) b.sep().r(s.gpuWatt).t(L" W");
             if (!b.n) b.t(s.gpuName);
             Text(F_L2, X, y + 42, b.s, C_MUTED, false, 180);

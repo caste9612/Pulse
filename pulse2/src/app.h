@@ -43,6 +43,7 @@ struct State {
     float commit, commitLimit, pageUsed, pageTotal;                   // memoria impegnata e file di paging, per il tooltip
     // GPU
     bool gpuOk; float gpu, gpuTemp, gpuWatt, vramUsed, vramTotal, gpuClock, gpuMemClock; wchar_t gpuName[64];
+    bool gpuShared;                     // la memoria è quella del PC che una scheda integrata usa, non memoria sua
     // rete e disco, in byte al secondo
     float down, up, dr, dw;
     wchar_t adapter[16], localIp[48], publicIp[48]; float pingMs;

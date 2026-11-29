@@ -32,7 +32,7 @@ Pulse written again from nothing: a C++ program on Windows alone, with no librar
 - *Search online* in the menu of a program.
 
 ### Removed, or not there yet
-- The **SSD temperature**, and **graphics cards other than NVIDIA** (an integrated GPU shows as no GPU).
+- The **SSD temperature**, and the **power of graphics cards other than NVIDIA**: those cards are read from Windows, as Task Manager does (load, memory, temperature where the driver reports it), and Windows does not know the watts.
 - The **blurred backdrop** and an **accent typed as a colour code**.
 - **Vertical scrolling**: the window is as high as its content.
 - The task that **restarted Pulse after an error**, and starting the whole program as administrator.

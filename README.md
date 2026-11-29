@@ -41,8 +41,8 @@ Download `Setup-Pulse-vX.Y.Z.exe` (installer) or `Pulse-vX.Y.Z-portable.zip` fro
   each core the busiest programs take.
 - **RAM**: usage, available memory and the composition bar of Task Manager (in use, modified, cached, free);
   the tooltip adds committed memory and page file usage.
-- **GPU**: usage, temperature, video memory with its bar and power, clocks in the tooltip. NVIDIA cards only,
-  read through NVML.
+- **GPU**: usage, temperature and video memory with its bar. NVIDIA cards are read through NVML, which adds
+  power and clocks; the others (AMD, Intel, integrated) from Windows, as Task Manager does.
 - **Network**: download and upload speed, the adapter or the Wi-Fi name and signal, local and public IP, ping.
 - **Disk**: read and write speed, and a row for each drive with its free space.
 - **Top programs**: the six using the most CPU and the most memory, every five seconds, with the processes
@@ -89,7 +89,7 @@ its task in [docs/INSTALLER.md](docs/INSTALLER.md).
 Pulse 2.0 is written again from nothing, in C++ on Windows alone, and draws the panel of 1.4. Some things of
 1.x are not in it yet:
 
-- the **SSD temperature** and **graphics cards other than NVIDIA** (an integrated GPU shows as no GPU);
+- the **SSD temperature**, and the **power of graphics cards other than NVIDIA** (Windows does not know it);
 - the **blurred backdrop**: transparency in 2.0 is the whole panel letting what is behind it show through;
 - an **accent typed as a colour code** (there are four, plus the colour Windows uses);
 - **vertical scrolling**: the window is as high as its content;

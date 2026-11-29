@@ -163,7 +163,16 @@ there.
 
 ## What is missing
 
-- GPUs other than NVIDIA, the SSD temperature.
+- The SSD temperature.
+- **Graphics cards other than NVIDIA** (AMD, Intel, integrated ones), and an NVIDIA one without its library, are read
+  from Windows, with what Task Manager shows and no rights: the card with the most memory of its own among the real
+  ones (DXGI), and from the graphics kernel (D3DKMT) the load of its busiest engine, the memory of its segments and the
+  temperature where the driver reports one. An integrated card has little memory of its own and uses the PC's: that is
+  the one shown, as `Shared`. Windows does not know the watts: the field stays empty and the PC estimate says so.
+  Checked on the reference PC with `PULSE_NO_NVML=1`: on the RTX 5070 Ti the same temperature as NVML within a degree
+  and 1.78 GB of memory in use where Windows' counter said 1.70; on the processor's integrated Radeon
+  (`PULSE_GPU=1`) 0% load, 38°C and 0.03 GB of shared memory, as Windows' counter. **Not seen: a PC whose only card is
+  an AMD or Intel one, and a discrete AMD or Intel card under load.**
 - The Wi-Fi name and signal are read (Windows' WLAN API, from `wlanapi.dll` loaded by hand: where the WLAN service is
   not installed the DLL is missing) every ten seconds while the adapter that leads out is the wireless one, and written
   where the adapter's name is; a long name is the part that gets shortened. **Seen only in part**: the reference PC's
@@ -212,7 +221,8 @@ The sensors process builds with `dotnet build sensors` and takes `--fake` (made-
 sampling) and `--seconds <n>`; its log is `%TEMP%\pulse2-sensors.log`.
 
 `PULSE_NO_PUBLIC_IP=1` keeps Pulse 2 from asking for the public address, `PULSE_NO_NVML=1` from loading the NVIDIA
-library. The log is `%TEMP%\pulse2.log`.
+library (the card is then read from Windows), `PULSE_GPU=<n>` makes that reading take the n-th real card instead of
+the one with the most memory. The log is `%TEMP%\pulse2.log`.
 
 ## First figures
 
