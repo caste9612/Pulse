@@ -1,7 +1,7 @@
 # Pulse 2
 
 Pulse rewritten in C++ on Windows alone: no external libraries, no exceptions, no C++ standard library, one exe of
-under 1 MB with its fonts inside. It is Pulse from 2.0, not released yet: the releases so far are the WPF program in
+under 1 MB with its fonts inside. It is Pulse from 2.0; the releases up to 1.4 are the WPF program in
 `ResourceMonitor/`. What a user needs to know is in the [main README](../README.md); this page is how it is made and
 what has been checked.
 
@@ -14,10 +14,25 @@ programs instead of processes) with Direct2D rendered by the CPU, on an opaque b
 - **Readings that need no rights**, each checked against Windows' own figures:
   - every second, on the window thread: CPU and every logical core (with the physical core it belongs to), memory with
     its page lists, committed memory and page file, disk and network rates (physical adapters only);
-  - on a worker thread: programs every 5 s (one call for all processes, added up by name), an NVIDIA GPU through NVML
-    every 2 s, the average CPU speed as in Task Manager (PerfLib V2, with the clock Windows reports as a fallback),
-    ping, adapter and local address (when Windows reports a change and once a minute), drives every 30 s, the public
-    address every ten minutes.
+  - on a worker thread: programs every 5 s (one call for all processes, added up by name), the graphics card every
+    2 s (an NVIDIA one through NVML, any other from Windows: see below), the average CPU speed as in Task Manager
+    (PerfLib V2, with the clock Windows reports as a fallback), ping, adapter and local address (when Windows reports
+    a change and once a minute), the Wi-Fi name and signal every ten seconds, drives every 30 s, the public address
+    every ten minutes.
+- **Graphics cards other than NVIDIA** (AMD, Intel, integrated ones), and an NVIDIA one without its library, are read
+  from Windows, with what Task Manager shows and no rights: the card with the most memory of its own among the real
+  ones (DXGI), and from the graphics kernel (D3DKMT) the load of its busiest engine, the memory of its segments and the
+  temperature where the driver reports one. An integrated card has little memory of its own and uses the PC's: that is
+  the one shown, as `Shared`. Windows does not know the watts: the field stays empty and the PC estimate says so.
+  Checked on the reference PC with `PULSE_NO_NVML=1`: on the RTX 5070 Ti the same temperature as NVML within a degree
+  and 1.78 GB of memory in use where Windows' counter said 1.70; on the processor's integrated Radeon
+  (`PULSE_GPU=1`) 0% load, 38°C and 0.03 GB of shared memory, as Windows' counter. **Not seen: a PC whose only card is
+  an AMD or Intel one, and a discrete AMD or Intel card under load.**
+- **The Wi-Fi name and signal** are read (Windows' WLAN API, from `wlanapi.dll` loaded by hand: where the WLAN service
+  is not installed the DLL is missing) while the adapter that leads out is the wireless one, and written where the
+  adapter's name is; a long name is the part that gets shortened. **Seen only in part**: the reference PC's wireless
+  card is not connected, so the reading found one card and none connected, as Windows says, and a connected network
+  has only been rendered with a made-up name (`--shot --demo-wifi`).
 - **Five graphs, one style**: the same curve, line width, fade and dot on the latest value for CPU, memory, GPU,
   network and disk, each as long as the bars under it and each with its scale written in the corner (`100` for the
   three percentages, a round rate for network and disk). The curve passes through the readings and between two of
@@ -171,28 +186,19 @@ there.
 
 ## What is missing
 
-- The SSD temperature.
-- **Graphics cards other than NVIDIA** (AMD, Intel, integrated ones), and an NVIDIA one without its library, are read
-  from Windows, with what Task Manager shows and no rights: the card with the most memory of its own among the real
-  ones (DXGI), and from the graphics kernel (D3DKMT) the load of its busiest engine, the memory of its segments and the
-  temperature where the driver reports one. An integrated card has little memory of its own and uses the PC's: that is
-  the one shown, as `Shared`. Windows does not know the watts: the field stays empty and the PC estimate says so.
-  Checked on the reference PC with `PULSE_NO_NVML=1`: on the RTX 5070 Ti the same temperature as NVML within a degree
-  and 1.78 GB of memory in use where Windows' counter said 1.70; on the processor's integrated Radeon
-  (`PULSE_GPU=1`) 0% load, 38°C and 0.03 GB of shared memory, as Windows' counter. **Not seen: a PC whose only card is
-  an AMD or Intel one, and a discrete AMD or Intel card under load.**
-- The Wi-Fi name and signal are read (Windows' WLAN API, from `wlanapi.dll` loaded by hand: where the WLAN service is
-  not installed the DLL is missing) every ten seconds while the adapter that leads out is the wireless one, and written
-  where the adapter's name is; a long name is the part that gets shortened. **Seen only in part**: the reference PC's
-  wireless card is not connected, so the reading found one card and none connected, as Windows says, and a connected
-  network has only been rendered with a made-up name (`--shot --demo-wifi`).
-- Of Pulse 1.x's *Appearance* window: an accent typed as a colour code, and the blurred backdrop.
+Of what Pulse 1.x had:
+
+- The SSD temperature, and the power of graphics cards other than NVIDIA.
+- Of its *Appearance* window: an accent typed as a colour code, and the blurred backdrop.
 - Vertical scrolling: the window is as high as its content, so on a short screen the bottom is cut.
-- The installer ([docs/INSTALLER.md](../docs/INSTALLER.md)) is written and compiles, and has not installed a real Pulse
-  yet; the sensors process has never been started by its Scheduled Task.
+- The task that restarted Pulse after an error.
 
 ## Installed, and coming from Pulse 1.x
 
+- **The installer** ([docs/INSTALLER.md](../docs/INSTALLER.md)) installed Pulse 2 on the reference PC on 29/11/2026,
+  after Pulse 1.3.3 had been uninstalled, and then updated it with a newer build: both times the panel came up, asked
+  for the sensors task three seconds later and had CPU temperature and power at once. **The update in place of a
+  Pulse 1.x has not been run**: what the installer does for it is written there, with what has been checked.
 - **The sensors process is started by a Scheduled Task**, `Pulse2 Sensors`, registered by the installer: at logon, elevated.
   When nobody answers on the sensors' side for three seconds the panel asks Windows to run that task (`schtasks /Run`,
   which needs no rights for a task of the user's own): once after its start, then only if the sensors had come back and

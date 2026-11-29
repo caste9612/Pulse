@@ -29,7 +29,8 @@ Download `Setup-Pulse-vX.Y.Z.exe` (installer) or `Pulse-vX.Y.Z-portable.zip` fro
   rights, once.
 - **Coming from Pulse 1.x**: the installer updates it in place. The panel opens where the old one was, as
   wide, with its theme, accent and density; the old program, its two scheduled tasks and its autostart are
-  taken away. What 2.0 does not have yet is [below](#coming-from-pulse-1x).
+  taken away. If the update gives trouble, uninstall Pulse 1.x from Windows first and then install 2.0: that
+  way is the one that was tried. What 2.0 does not have yet is [below](#coming-from-pulse-1x).
 - The portable build runs from any folder: extract it and start `Pulse2.exe`.
 - Pulse is not code-signed, so SmartScreen may say *"Windows protected your PC"* the first time: choose
   **More info**, then **Run anyway**.

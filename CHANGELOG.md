@@ -5,7 +5,7 @@ All notable changes to Pulse will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [v2.0.0] - not released yet
+## [v2.0.0] - 2026-11-29
 
 Pulse written again from nothing: a C++ program on Windows alone, with no libraries beside it, that draws the panel of 1.4. The .NET program of 1.x stays in `ResourceMonitor/`; what follows is in `pulse2/`, and described in full in `pulse2/README.md`.
 
@@ -19,7 +19,7 @@ Pulse written again from nothing: a C++ program on Windows alone, with no librar
 - **Tooltips and menus are drawn by Pulse**, with the panel's fonts and colours. Screen readers do not read them.
 - **Transparency** is the whole panel letting what is behind it show through, a little or more, not the blurred backdrop.
 - **Settings** are in `%APPDATA%\Pulse2\settings.txt`, a few `key=value` lines. The first start takes position, width, theme, accent and density from the files of 1.x, which are only read.
-- **The installer** updates a 1.x in place: it stops it, removes its exe, its two Scheduled Tasks and its autostart, and asks for administrator rights once, only when there is something an administrator must do. Its options are *Start with Windows*, the sensors helper with PawnIO under it, and the desktop shortcut. Details in `docs/INSTALLER.md`.
+- **The installer** updates a 1.x in place: it stops it, removes its exe, its two Scheduled Tasks and its autostart, and asks for administrator rights once, only when there is something an administrator must do. Its options are *Start with Windows*, the sensors helper with PawnIO under it, and the desktop shortcut. Details in `docs/INSTALLER.md`. Before this release the installer was run on a PC from which 1.x had been uninstalled, and to update a 2.0 with a newer one; the update in place of a 1.x was not: if it gives trouble, uninstall 1.x from Windows first.
 
 ### Added
 - **Reading a past second**: with the mouse on a graph, a line on all five marks that second, with its values and how long ago it was.
