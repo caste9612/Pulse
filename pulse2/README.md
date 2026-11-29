@@ -115,7 +115,9 @@ they are. The address, the MAC and the command live only in that file.
   Pulse 2 waits for it to turn on or off.
 - **How full**: the space of the folders of `nas_path`, read right after the port has answered, every thirty seconds
   and never while waiting for it to turn off: asked of a NAS that is off, Windows would wait a long time. If one of the
-  folders cannot be read the box says only that the NAS is reachable: never a sum of only some of them.
+  folders cannot be read the box says only that the NAS is reachable: never a sum of only some of them. A network
+  drive that Windows did not reconnect at logon, because the NAS was off, stays unavailable until somebody opens it:
+  for a drive letter that cannot be read Pulse 2 asks Windows which network folder it points to, and reads that.
 - **Turning it on** sends the Wake-on-LAN packet three times, from the network adapter that reaches the NAS, and again
   every ten seconds while it waits for the port to answer, up to three minutes. One packet alone is lost on a NAS that
   is still shutting down: its port goes silent long before it is really off, and until then it does not listen. The

@@ -19,6 +19,7 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include "app.h"
+#include <winnetwk.h>
 
 enum { NPATH = 4 };
 struct NasConfig { wchar_t name[24], path[NPATH][100]; char host[64], broadcast[64], ssh[64], off[160]; unsigned char mac[6]; bool hasMac; int port, npath; };
@@ -117,13 +118,27 @@ int NasProbe()
 
 // ---- quanto posto c'è (sul thread delle letture lente, e solo subito dopo che la porta ha risposto: verso un NAS spento questa
 // chiamata aspetterebbe a lungo). Le cartelle si sommano; se anche una sola non si legge non si dice niente, mai una somma a metà ----
+// Lo spazio di una cartella. Un'unità di rete che Windows non ha ricollegato (il NAS era spento all'accesso) resta «non disponibile»
+// finché qualcuno non la apre in Esplora file, anche col NAS di nuovo acceso: allora si chiede alla cartella a cui punta, col suo
+// nome di rete, che non ha bisogno dell'unità
+static bool SpaceOf(const wchar_t* path, ULARGE_INTEGER& free, ULARGE_INTEGER& total)
+{
+    ULARGE_INTEGER avail;
+    if (GetDiskFreeSpaceExW(path, &avail, &total, &free) && total.QuadPart) return true;
+    if (!path[0] || path[1] != L':') return false;
+    wchar_t drive[3] = { path[0], L':', 0 }, remote[MAX_PATH]; DWORD n = MAX_PATH - 2; remote[0] = 0;
+    const DWORD r = WNetGetConnectionW(drive, remote, &n);                          // per un'unità ricordata e non collegata risponde 1201, col nome
+    if ((r != NO_ERROR && r != ERROR_CONNECTION_UNAVAIL) || remote[0] != L'\\') return false;
+    lstrcatW(remote, L"\\");
+    return GetDiskFreeSpaceExW(remote, &avail, &total, &free) && total.QuadPart;
+}
 bool NasSpace(float& freeGb, float& totalGb)
 {
     freeGb = totalGb = 0; if (!g_cfg.npath) return false;
     double fr = 0, tot = 0;
     for (int i = 0; i < g_cfg.npath; i++) {
-        ULARGE_INTEGER avail, total, free;
-        if (!GetDiskFreeSpaceExW(g_cfg.path[i], &avail, &total, &free) || !total.QuadPart) return false;
+        ULARGE_INTEGER total, free;
+        if (!SpaceOf(g_cfg.path[i], free, total)) return false;
         fr += (double)free.QuadPart; tot += (double)total.QuadPart;
     }
     freeGb = (float)(fr / 1073741824.0); totalGb = (float)(tot / 1073741824.0);
