@@ -1,5 +1,8 @@
 # Architecture
 
+> **This page describes Pulse 1.x**, the .NET program in `ResourceMonitor/`. From 2.0 Pulse is the C++ program in
+> `pulse2/`: its structure is in [pulse2/README.md](../pulse2/README.md).
+
 How Pulse is structured under the hood.
 
 ## High-level

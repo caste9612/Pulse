@@ -1,165 +1,174 @@
 # Installer
 
-What `Setup-Pulse-vX.Y.Z.exe` does and how it works.
+Pulse's installer from 2.0: an [Inno Setup 6](https://jrsoftware.org/isinfo.php) script, `installer/pulse.iss`, with one
+PowerShell script for everything that needs administrator rights, `installer/admin.ps1`. It has the same identity (AppId) as
+the installer of Pulse 1.x, so it updates a 1.x in place.
 
 ## User experience
 
 1. Double-click `Setup-Pulse-vX.Y.Z.exe`
-2. Before the wizard: the .NET 9 Desktop Runtime check (see below), the install mode (*for me only*, the default: no UAC unless *Start with administrator privileges* is ticked, installs into `%LocalAppData%\Programs\Pulse`; or *for all users*, see below) in English only
-3. Accept license (MIT)
+2. The install mode (*for me only*, the default, or *for all users*: see below), in English only
+3. Accept the license (MIT)
 4. Choose options:
-   - ☐ Start with Windows (regular user privileges)
-   - ☐ **Start with administrator privileges** (uses Scheduled Task — no UAC at login, enables CPU temp/power on systems with the PawnIO driver installed)
-     - ☑ **Install the PawnIO driver** (ticked with its parent, offered only when PawnIO is missing; see [PawnIO](#pawnio))
-   - ☑ **Restart Pulse if it closes because of an error** (ticked by default; a second Scheduled Task, see [Restart after a crash](#restart-after-a-crash))
+   - ☐ **Start with Windows**
+   - ☐ **CPU temperature, power and program colours in the core bars** (the sensors helper: see below)
+     - ☑ **Install the PawnIO driver** (ticked with its parent, offered only when PawnIO is missing)
    - ☐ Create desktop shortcut
-5. Click Install → with the PawnIO option, its setup is downloaded first; then files copied
-6. Optionally launches Pulse at end of install (as a normal user; with *Start with administrator privileges* Pulse then goes through its task and comes back elevated, see below)
+5. Click Install. With the PawnIO option its setup is downloaded first. Then, only if there is something for an
+   administrator to do, **one** request for administrator rights; then the files are copied
+6. Optionally launches Pulse at the end, as the user who installs
 
-With both startup options ticked, only the Scheduled Task is created: the `Run` value is written for *Start with Windows* alone.
+Uninstall via Settings → Apps closes the panel, stops the helper, removes its task (one request for administrator rights,
+only if the task or the helper is there), the program, the shortcuts and the autostart value. Settings (`%APPDATA%\Pulse2`)
+stay, so a reinstall finds them, and so does PawnIO, which other programs use too.
 
-Uninstall via Settings → Apps removes the program, the shortcuts, the autostart value written by the installer and both Scheduled Tasks. Settings (`%APPDATA%\Pulse`) and appearance (`%LOCALAPPDATA%\Pulse`) stay, so a reinstall finds them, and so does PawnIO, which other programs use too.
+## Updating Pulse 1.x
+
+Pulse 1.x was one .NET program, `Pulse.exe`, that could start elevated through a Scheduled Task (`Pulse`) and be restarted
+after an error by a second one (`Pulse restart`). From 2.0 the panel is `Pulse2.exe`, never elevated, and the rights are
+only the helper's. Setup therefore:
+
+- stops the running Pulse 1.x and removes `Pulse.exe` and the libraries next to it;
+- removes the two tasks of 1.x, if their action is the `Pulse.exe` of the folder being updated. They were registered
+  elevated, so this needs the request for administrator rights. **If it is refused, Setup stops with nothing changed**: a
+  task left behind would go on starting a program that is no longer there;
+- removes the autostart value `Pulse`, which pointed at the old exe;
+- on the options page, shown for the first time, ticks *Start with Windows* and the sensors option when 1.x had *Start
+  with administrator privileges*: together they give back what that option gave. Not in a silent install, nor over options
+  given on the command line.
+
+The panel then takes position, width, theme, accent and density from the files of 1.x the first time it starts (see
+[pulse2/README.md](../pulse2/README.md)). Those files are only read.
 
 ## Per-user vs system-wide
 
-Default: **per-user install** (no UAC, unless *Start with administrator privileges* is ticked: see [below](#for-me-only-and-the-administrator-option)).
+Default: **per-user install**, with no request for administrator rights unless the sensors option is ticked or a Pulse 1.x
+with tasks is being updated.
 
 - Files go to `%LocalAppData%\Programs\Pulse\`
-- Shortcuts in user Start Menu
-- Uninstall entry under `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall`; autostart, if chosen, as the `Pulse` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
-- Scheduled Tasks created under the current user's account
+- Shortcuts in the user's Start Menu
+- Uninstall entry under `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall`; autostart, if chosen, as the `Pulse2`
+  value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, the same value the tray menu's *Start with Windows* sets
 
-The installer also offers *Install for all users* (`PrivilegesRequiredOverridesAllowed=dialog`): UAC prompts and the Start Menu shortcuts go to the All Users profile, but the default folder stays `{userpf}\Pulse`, the `%LocalAppData%\Programs\Pulse` of the account that elevates. Installing into `%ProgramFiles%\Pulse` would take `{autopf}` in `DefaultDirName`.
+The installer also offers *Install for all users* (`PrivilegesRequiredOverridesAllowed=dialog`): Setup itself then runs
+elevated, so the administrator part asks for nothing more, and the Start Menu shortcuts go to the All Users profile; the
+default folder stays `{userpf}\Pulse`, the `%LocalAppData%\Programs\Pulse` of the account that elevates. An update keeps the
+mode of the install it finds.
 
-## The "admin via Scheduled Task" trick
+## The sensors helper and its task
 
-This is the standout feature. Normally a program that needs admin rights triggers a UAC prompt every time you launch it (annoying), or has to be manually pinned to Run as Admin. Neither survives a Windows login.
+What needs administrator rights (the CPU's registers, the kernel's sampling of the cores) is in `sensors\Pulse2.Sensors.exe`,
+a .NET program without a window. The option registers the Scheduled Task **`Pulse2 Sensors`** from
+`installer/task-sensors.xml`: at the logon of the user who installs, with the highest available rights, no time limit, also
+on battery. So the helper starts elevated with no UAC prompt at each logon, the way HWiNFO64 or MSI Afterburner start.
 
-The **Scheduled Task with `RunLevel = Highest`** workaround:
+- The panel is started by the autostart value, not by the task, and never elevated.
+- When the panel finds nobody on the other side it asks Windows to run the task (`schtasks /Run`, which needs no rights for
+  a task of the user's own): three seconds after its start, then only if the helper had come back and gone again. So the
+  order in which the two start at logon does not matter, and a helper that died comes back.
+- The helper is a single instance: a second start does nothing.
+- The task's name is written in three places that go together: `installer/admin.ps1`, `pulse2/src/sensors.cpp` and this
+  page.
 
-1. Installer creates a Windows Task (under Task Scheduler → `\Pulse`)
-2. Trigger: `On Logon` for the current user
-3. Action: launch `Pulse.exe`
-4. Setting: `Run with highest privileges` ✅
+One thing to know: the helper's exe is in a folder its user can write to, and the task runs it elevated. A program already
+running as that user could replace it and be elevated at the next logon. Pulse 1.x's task had the same property; UAC is not
+a security boundary, but it is one layer less for anyone who relies on it.
 
-Result: at every Windows login, Windows itself launches Pulse with admin token, no UAC. This is the standard trick used by HWiNFO64, ThrottleStop, MSI Afterburner, and others.
+### The administrator part: `admin.ps1`
 
-Every other start is a normal user's: *Launch Pulse* at the end of the installer (Inno Setup runs it as the user who started the setup, unelevated even from an elevated setup), the Start menu, the desktop icon. From v1.3.0 Pulse uses the task for those too: started without the rights, it runs the `Pulse` task and closes, and the elevated Pulse is up in about a second, still with no UAC prompt (*Starting elevated* in `docs/ARCHITECTURE.md`). So after an install or an update Pulse has its administrator rights at once, not from the next logon. The task name `Pulse` (`MyAppTaskName`) is also a constant in `Services/AdminStart.cs`: change both together.
+Setup runs it before copying the files (`PrepareToInstall`), and the uninstaller before removing them. In one call, with one
+request for administrator rights and none when there is nothing an administrator must do, it:
 
-The task comes from the template `installer/task-logon.xml`, registered by `installer/register-task.ps1` (Windows PowerShell, `Register-ScheduledTask`), which fills in the exe path, the installing user and the run level. Until v1.2.0 it was a `schtasks /Create /SC ONLOGON /RL HIGHEST` and inherited the Task Scheduler defaults: stop the task after **72 hours** (so Pulse disappeared after three days without a logoff), don't start on battery, stop when the laptop is unplugged. The template sets no time limit (`ExecutionTimeLimit` `PT0S`) and keeps running on battery:
+- stops a Pulse 1.x that runs from the folder (elevated or not) and the sensors helper that runs from the folder;
+- removes the two tasks of Pulse 1.x that start the `Pulse.exe` of the folder;
+- registers the sensors task (`-Register`), for the user who installs even when another account confirms the request, or
+  removes it (`-Remove`, when the option is not ticked) if it starts a file of the folder. The task has one name for the
+  whole PC: uninstalling one copy of Pulse must not take the task away from another;
+- installs PawnIO from its downloaded setup (`-PawnIO`).
 
-```inno
-[Run]
-Filename: "powershell.exe"; \
-  Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{tmp}\register-task.ps1"" -Template ""{tmp}\task-logon.xml"" -Name ""{#MyAppTaskName}"" -Template2 ""{tmp}\task-crash.xml"" -Name2 ""{#MyAppRestartTaskName}"" -Exe ""{app}\{#MyAppExeName}"" -RunLevel HighestAvailable"; \
-  Tasks: startup_admin and restart; Flags: runhidden waituntilterminated
-```
-
-With the restart option (see [below](#restart-after-a-crash)) the same call registers the restart task at the same level; without it, a second entry registers the logon task alone. The script and the templates go to `{tmp}` and are deleted after setup. Reinstalling over an older version replaces the tasks (`-Force`). Removed on uninstall via `[UninstallRun]` calling `schtasks /Delete`.
-
-### For me only and the administrator option
-
-Windows lets only an elevated process create a task with the highest privileges, overwrite a task registered elevated, or delete one: a non-elevated attempt gets *access denied*. With *Install for all users* Setup is elevated and that's all. With *Install for me only*, the default, it isn't, and until v1.3.0 ticking *Start with administrator privileges* created nothing: the refusal went unnoticed (the `ScheduledTasks` cmdlets ignore the script's `$ErrorActionPreference`), so there was no logon task and no restart task either.
-
-Now `register-task.ps1` catches the refusal (a `CimException` whose error code is `E_ACCESSDENIED`, 0x80070005) and starts itself again elevated, with one UAC prompt for both tasks of the call; it passes the installing user's SID (`-User`), so the tasks stay that user's even if another account confirms the prompt. Declining the prompt leaves no task: that's the user's choice. The uninstaller of such an install has a third `[UninstallRun]` entry, recorded only for *for me only* installs with the option (`Tasks: startup_admin; Check: not IsAdminInstallMode`, evaluated when Setup records it): one elevated `cmd /c schtasks /Delete … & schtasks /Delete …` for both tasks.
-
-Checked on test tasks from a non-elevated Windows PowerShell, as Setup runs the script: one UAC prompt registered both tasks with the highest privileges, another overwrote an elevated task with a non-elevated one, and the uninstaller's command deleted both with one prompt, where a non-elevated `schtasks /Delete` got *access denied*. Not checked: a real *for me only* install, since the installer is compiled only by CI.
-
-### Unticking an option in an update
-
-Inno Setup offers again the options of the previous install, but it only runs the entries of the ticked ones: until v1.3.0, unticking *Start with administrator privileges* or *Restart Pulse if it closes because of an error* left the task registered before, and Pulse kept starting elevated at logon (and, with the hand-off of v1.3.0, at every start) or kept coming back after a crash. Now `register-task.ps1 -Remove` takes away the task of each unticked option, in one call when both are unticked: nothing happens if the task isn't there, and a task registered elevated brings one UAC prompt when Setup isn't elevated, as above. The `Run` value of *Start with Windows* stays: the tray menu writes it too, and an update without that tick would remove an autostart set from there.
-
-Checked on test tasks from a non-elevated Windows PowerShell: removing tasks that aren't there and a non-elevated task needed no prompt (under a second each), two tasks registered elevated went with one prompt. Not checked: a real update.
-
-## Restart after a crash
-
-On 10/10/2026 an NVIDIA driver update crashed a running Pulse four seconds later (a native access violation inside LibreHardwareMonitor's NVML call, which no .NET code can catch), and it stayed closed until it was reopened by hand, without the administrator rights. The *Restart Pulse if it closes because of an error* option registers a second task, **`Pulse restart`**, from `installer/task-crash.xml`:
-
-- Trigger: the event Windows writes in the Application log when a program crashes, *Application Error* 1000, filtered on `Pulse.exe`, then a 10-second delay. Windows writes it even with Windows Error Reporting turned off.
-- Action: `Pulse.exe --after-crash`. Pulse waits for the crashed process to be gone (single-instance mutex) and refuses a fourth restart within ten minutes, so a Pulse that crashes as soon as it starts doesn't loop: the refusal is noted in `%TEMP%\pulse-perf.log`.
-- Run level: `HighestAvailable` when *Start with administrator privileges* is ticked, `LeastPrivilege` otherwise, so Pulse comes back with the rights it normally has.
-
-Closing Pulse from the tray, or ending it from Task Manager, writes no crash event and restarts nothing. Two simpler mechanisms were tried and don't do this: the task setting *If the task fails, restart every…* only covers a task that fails to start, not a program that crashes later, and `RegisterApplicationRestart` relies on Windows Error Reporting, which is turned off on some machines (the reference PC among them).
+It touches only processes that run from the folder it is given, tasks of 1.x that point into that folder, and the sensors
+task. It writes what happened to a log whose first line is `ok`, `refused` or `failed`: Setup stops if a Pulse 1.x is still
+standing, and otherwise goes on, saying that the helper was not set up.
 
 ## PawnIO
 
-CPU temperature, power and core clocks need Pulse running as administrator *and* the PawnIO driver, through which LibreHardwareMonitor 0.9.6 reads the CPU's registers (`HARDWARE-SUPPORT.md`). Under *Start with administrator privileges* the installer offers **Install the PawnIO driver**: a sub-option, since a Pulse without the rights can't use the driver, ticked with its parent, and shown only when PawnIO is missing (`Check: not IsPawnIOInstalled`: its uninstall entry, `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO`, where LibreHardwareMonitor and Pulse look for it too).
-
-- **Downloaded, not bundled**: PawnIO's releases come with no licence to redistribute them. When the user clicks *Install* on the *Ready* page (`NextButtonClick`), Inno Setup's download page fetches `PawnIO_setup.exe` of the pinned version from its official GitHub release (`namazso/PawnIO.Setup`) into `{tmp}` and checks it against the SHA256 of winget's manifest (`namazso.PawnIO`). The setup is signed by namazso. `PawnIOVersion`, `PawnIOUrl` and `PawnIOSha256` at the top of `pulse.iss` change together.
-- **Installed elevated, before Pulse starts**: a `[Run]` entry starts it with winget's switches, `-install -silent`, with the `runas` verb, so Setup waits for the installation itself rather than for a launcher that elevates itself and exits. With *Install for me only* it is one more UAC prompt, after the one of the Scheduled Tasks; with *Install for all users* none. The Pulse launched at the end then finds the driver and, through the logon task, shows the temperature at once.
-- **A failed download doesn't stop the installation** (no connection, a file that doesn't match): a message says Pulse is installed without PawnIO and how to install it later, `winget install namazso.PawnIO`. Aborting the download keeps the wizard on the *Ready* page, where the option can be unticked.
-- **Uninstalling Pulse leaves PawnIO**: other programs (FanControl, LibreHardwareMonitor) use it too, and it has its own entry in Settings → Apps.
-
-The driver loads at every boot by itself: its setup registers a root-enumerated device, `ROOT\PAWNIO\0000`, so the `DEMAND_START` of its service is what a Plug and Play driver normally has.
-
-## What's in the installer
-
-```
-Setup-Pulse-vX.Y.Z.exe (~6 MB)
-├── Pulse.exe                     (~10 MB — Pulse main binary, R2R precompiled, Reticle and its fonts embedded)
-├── libMonoPosixHelper.dll        (~1.5 MB — native LHM deps)
-├── MonoPosixHelper.dll           (~0.1 MB — native LHM deps)
-├── LICENSE
-├── licenses/                     (SIL OFL of the embedded fonts + README)
-├── README.md
-├── docs/HARDWARE-SUPPORT.md      (so users know about the PawnIO driver)
-└── unins000.exe                  (Inno Setup uninstaller)
-```
-
-During setup only, `register-task.ps1`, `task-logon.xml` and `task-crash.xml` are extracted to `{tmp}` to register the Scheduled Tasks, and with the PawnIO option its setup (~3.3 MB) is downloaded there.
-
-Total install footprint: ~12 MB plus the uninstaller.
+The driver LibreHardwareMonitor reads the CPU's MSRs through. It is not bundled: its releases come with no licence to
+redistribute them. Setup downloads its official setup (version, URL and SHA256 are at the top of `pulse.iss`, the hash is
+the one of winget's manifest for `namazso.PawnIO`), checks it and has `admin.ps1` run it. A failed download does not stop
+the installation: a message says how to install PawnIO later (`winget install namazso.PawnIO`).
 
 ## .NET runtime dependency
 
-Pulse is built framework-dependent → **requires .NET 9 Desktop Runtime** on the target machine.
+Only the helper needs it: the .NET 9 Runtime (`Microsoft.NETCore.App 9`; the Desktop Runtime that Pulse 1.x needed includes
+it). With the sensors option ticked and no runtime found, Setup says so on the options page and offers its download page;
+it never refuses to go on. The panel is a native program and needs nothing.
 
-The installer checks for it: it runs `dotnet --list-runtimes` through PowerShell and looks for `Microsoft.WindowsDesktop.App 9.`. If missing, a dialog asks:
-- **Yes**: opens https://dotnet.microsoft.com/download/dotnet/9.0 in the browser and closes the setup; run it again after installing the runtime
-- **No**: installs anyway (Pulse won't start until the runtime is there)
+## What's in the installer
 
-(For a self-contained build, publish with `--self-contained true`: the exe grows by the whole runtime, ~70 MB, but needs no .NET install.)
+| In `{app}` | |
+|---|---|
+| `Pulse2.exe` | the panel (C++, fonts inside) |
+| `sensors\` | the helper and its libraries (LibreHardwareMonitorLib and what it needs) |
+| `install\admin.ps1`, `install\task-sensors.xml` | for the uninstaller, and to register the task by hand |
+| `README.md`, `LICENSE`, `licenses\`, `docs\HARDWARE-SUPPORT.md` | |
+
+About 4 MB. The portable zip has the same files: the panel runs as it is; for the helper either start
+`sensors\Pulse2.Sensors.exe` as administrator, or register its task with
+`install\admin.ps1 -Dir <folder> -Register -Template <folder>\install\task-sensors.xml -Exe <folder>\sensors\Pulse2.Sensors.exe`.
+
+## Silent install
+
+`Setup-Pulse-vX.Y.Z.exe /VERYSILENT /TASKS="startup,sensors"` and the other
+[Inno Setup switches](https://jrsoftware.org/ishelp/topic_setupcmdline.htm). The options are the ones on the command line
+(or of the previous install); the request for administrator rights still appears when one is needed.
 
 ## Code signing
 
-The installer EXE is **not currently code-signed**. Windows SmartScreen will show "Windows protected your PC" the first time it's downloaded from the internet. User clicks `More info` → `Run anyway`.
-
-To remove the SmartScreen warning, the installer needs to be signed with an EV (Extended Validation) code signing certificate. Costs ~$300/year. Until we have funding for that, users get the SmartScreen prompt.
-
-## Localization
-
-Pulse is in English only, and so is the installer: one language in the Inno Setup script.
-
-```inno
-[Languages]
-Name: "english"; MessagesFile: "compiler:Default.isl"
-```
+Pulse is not code-signed. SmartScreen may show *"Windows protected your PC"*: **More info** → **Run anyway**.
 
 ## Building locally
 
-After installing Inno Setup 6.1 or later, for the download page of the PawnIO option (`winget install JRSoftware.InnoSetup`):
-
-```powershell
-# Build the app first
-cd ResourceMonitor
-dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o ../dist
-
-# Compile installer
-& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" ../installer/pulse.iss
+```bat
+pulse2\build.cmd
+mkdir dist & copy pulse2\out\Pulse2.exe dist\
+dotnet publish pulse2\sensors -c Release -r win-x64 --self-contained false -p:DebugType=none -o dist\sensors
+"%LocalAppData%\Programs\Inno Setup 6\ISCC.exe" installer\pulse.iss
 ```
 
-Output: `installer/Output/Setup-Pulse-vX.Y.Z.exe`, with the version of `#define MyAppVersion` in `pulse.iss`: 1.0.0 in the repository, because the release workflow overwrites it with the tag. Set it by hand for a local installer with the right number.
+The result is `installer\Output\Setup-Pulse-v<version>.exe`. `/DDistDir=<folder>` takes the built files from elsewhere and
+`/O<folder>` writes Setup elsewhere.
+
+**Trying it next to an installed Pulse**: compile with `/DSetupTest` and install with `/DIR=<a temporary folder>`. That
+build has another identity, leaves the open panels alone, does not look at what a Pulse 1.x left, and never asks for
+administrator rights (ticking the sensors option then only reports that it was not set up). The real Setup, run on a PC
+with Pulse installed, updates it.
 
 ## CI-built installers
 
-Every `vX.Y.Z` git tag triggers `.github/workflows/release.yml`, which:
+`.github/workflows/release.yml`: a tag `vX.Y.Z` builds the panel with `build.cmd`, publishes the helper, writes the version
+into `pulse2/src/version.h` and `pulse.iss`, compiles Setup, zips the portable build and opens a **draft** release with both.
+A manual run does the same without the release, leaving the two files as artifacts.
 
-1. Sets up .NET 9 SDK
-2. `dotnet publish` → `dist/` (with the tag as `Version`)
-3. Writes the tag version into `MyAppVersion` in `installer/pulse.iss`
-4. Installs Inno Setup via Chocolatey on the runner
-5. Compiles `installer/pulse.iss`
-6. Also zips `dist/` with README, LICENSE and `licenses/` as a portable build
-7. Creates a draft GitHub Release with both `Setup-Pulse-vX.Y.Z.exe` and `Pulse-vX.Y.Z-portable.zip`, with generated release notes
+## Checked, and not yet
 
-Manual step: edit release notes + publish from GitHub UI.
+- Compiled with Inno Setup 6 on the reference PC, in both identities.
+- The test identity, installed silently into a temporary folder: the files above are all there. That run also showed two
+  mistakes, since corrected: the options were ticked from the uninstall entry of the real Pulse 1.x, and so the sensors task
+  was registered, pointing into the temporary folder.
+- `admin.ps1` on an empty folder: nothing to do, no request, the tasks of a Pulse 1.x installed elsewhere left alone.
+- **The real Setup, on the reference PC on 29/11/2026** (a 2.0.0-pre1 compiled by hand): run through its wizard after
+  Pulse 1.3.3 had been uninstalled from Windows, with *Start with Windows* and the sensors option ticked. Looked at
+  afterwards: the files above in the folder and nothing of 1.x; the task `Pulse2 Sensors` registered with the highest
+  rights, at logon, pointing into the folder (it replaced the one of the test above); the autostart value pointing at
+  the panel. The panel launched at the end asked Windows for the task three seconds later, the helper was running
+  elevated at once, and CPU temperature and power were in the panel.
+- **The release workflow, run by hand on GitHub the same day**: every step passed, and it left the installer (4 MB)
+  and the portable zip (2.5 MB) as artifacts, with the version of the run in the exe; no release, as meant.
+- **The update of a 2.0 by a newer one, the same day**: a 2.0.0-pre6 run by hand over the installed 2.0.0-pre1, with
+  the panel open and the helper running. Looked at afterwards: the new version in Windows' list with the same options,
+  the new exe in the folder, the settings file with every line it had (those of the NAS too) and the new ones, the
+  task still pointing into the folder; the panel launched at the end asked for the task three seconds later and a new
+  helper was running elevated.
+- **Not yet run: the update in place of a Pulse 1.x with its tasks** (the first install above started from an
+  uninstalled 1.x), the uninstaller of a real install, the PawnIO download (the driver was already there), and the
+  workflow on a tag, with its draft release.

@@ -2,6 +2,21 @@
 
 How to build Pulse from source.
 
+## Pulse 2.0
+
+- **The panel**: `pulse2\build.cmd`. It needs Visual Studio (2022 or later) with the 64-bit C++ compiler, finds it by itself
+  and writes `pulse2\out\Pulse2.exe`. No packages to restore: only Windows' own libraries, and the fonts go into the exe.
+- **The sensors helper**: `dotnet build pulse2\sensors` to try it, and for an installable copy
+  `dotnet publish pulse2\sensors -c Release -r win-x64 --self-contained false -o dist\sensors`. It needs the .NET 9 SDK; it
+  compiles `ResourceMonitor\Services\CoreSampler.cs` too, the one file it shares with Pulse 1.x.
+- **Arguments for testing** (`--nosave`, `--shot`, `--dump`, `--demo-data` and the others), the structure of the code and
+  what has been checked: [pulse2/README.md](../pulse2/README.md).
+- **The installer and the release workflow**: [INSTALLER.md](INSTALLER.md).
+- **The README's screenshots** are off-screen renders with made-up data, so nothing of the PC they are made on is in them:
+  `Pulse2.exe --shot dark.bmp --demo-data --dpi 192`, and the same with `--theme light`, converted to WebP.
+
+> **The rest of this page describes Pulse 1.x**, the .NET program in `ResourceMonitor/`.
+
 ## Prerequisites
 
 - Windows 10 / 11

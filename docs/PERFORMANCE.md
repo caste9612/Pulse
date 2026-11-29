@@ -1,5 +1,8 @@
 # Pulse performance
 
+> **This page describes Pulse 1.x**, the .NET program in `ResourceMonitor/`. The first figures of 2.0, which has not been
+> measured this way yet, are in [pulse2/README.md](../pulse2/README.md#first-figures).
+
 What Pulse costs while it runs, measured release by release, and the choices that keep it small. The
 [README](../README.md) has the short version.
 

@@ -1,5 +1,8 @@
 name: Build & Release
 
+# Pulse from 2.0: the C++ panel (pulse2/) and its sensors process (pulse2/sensors, .NET). A tag vX.Y.Z builds both, the installer
+# and the portable zip, and opens a draft release; a manual run builds the same files as artifacts, with no release.
+
 on:
   push:
     tags:
@@ -7,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version (e.g. 1.0.0) — used only for manual dispatch'
+        description: 'Version (e.g. 2.0.0) — used only for manual dispatch'
         required: false
         default: '0.0.0-dev'
 
@@ -30,24 +33,50 @@ jobs:
           } else {
             $version = '${{ github.event.inputs.version }}'
           }
-          Write-Host "Version: $version"
+          if ($version -notmatch '^(\d+)\.(\d+)\.(\d+)') { Write-Error "Not a version: $version"; exit 1 }
+          $numbers = "$($Matches[1]),$($Matches[2]),$($Matches[3]),0"
+          Write-Host "Version: $version ($numbers)"
           "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "numbers=$numbers" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
       - name: Setup .NET 9
         uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '9.0.x'
 
-      - name: Publish (Release / single-file / R2R)
+      # the version shown in the exe's properties (src/res.rc reads it from here)
+      - name: Write the version into the panel
         shell: pwsh
         run: |
-          dotnet publish ResourceMonitor/ResourceMonitor.csproj `
+          $h = "pulse2/src/version.h"
+          (Get-Content $h) `
+            -replace '#define PULSE_VERSION_STR ".+"', '#define PULSE_VERSION_STR "${{ steps.ver.outputs.version }}"' `
+            -replace '#define PULSE_VERSION_NUM .+', '#define PULSE_VERSION_NUM ${{ steps.ver.outputs.numbers }}' | Set-Content $h
+          Get-Content $h | Select-String "PULSE_VERSION"
+
+      # build.cmd finds Visual Studio's 64-bit compiler by itself (vswhere) and writes pulse2\out\Pulse2.exe
+      - name: Build the panel (C++)
+        shell: pwsh
+        run: |
+          cmd /c pulse2\build.cmd
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item pulse2\out\Pulse2.exe dist\
+          (Get-Item dist\Pulse2.exe).VersionInfo | Format-List ProductName, ProductVersion, FileVersion
+
+      - name: Publish the sensors process (.NET, framework-dependent)
+        shell: pwsh
+        run: |
+          dotnet publish pulse2/sensors/Pulse2.Sensors.csproj `
             -c Release `
             -r win-x64 `
             --self-contained false `
-            -p:PublishSingleFile=true `
             -p:Version=${{ steps.ver.outputs.version }} `
-            -o dist
+            -p:DebugType=none `
+            -p:DebugSymbols=false `
+            -o dist/sensors
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem dist -Recurse -File | Select-Object FullName, Length
 
       - name: Patch installer version
         shell: pwsh
@@ -72,20 +101,21 @@ jobs:
       - name: Build installer
         shell: pwsh
         run: |
-          Write-Host "Pre-build: contents of dist/"
-          Get-ChildItem dist -ErrorAction SilentlyContinue
           Write-Host "Running: $env:ISCC installer/pulse.iss"
           & "$env:ISCC" installer/pulse.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Write-Host "Output:"
           Get-ChildItem installer/Output
 
+      # the same files the installer copies, to unpack anywhere: the panel runs as it is; install\admin.ps1 registers the
+      # sensors task for whoever wants CPU temperature and power without the installer (see docs/INSTALLER.md)
       - name: Build portable zip
         shell: pwsh
         run: |
           $outDir = "portable"
-          New-Item -ItemType Directory -Force $outDir | Out-Null
-          Copy-Item dist/* $outDir/
+          New-Item -ItemType Directory -Force $outDir, "$outDir/install" | Out-Null
+          Copy-Item dist/* $outDir/ -Recurse
+          Copy-Item installer/admin.ps1, installer/task-sensors.xml "$outDir/install/"
           Copy-Item README.md, LICENSE $outDir/
           Copy-Item licenses $outDir/ -Recurse
           Compress-Archive -Path "$outDir\*" -DestinationPath "Pulse-v${{ steps.ver.outputs.version }}-portable.zip" -Force

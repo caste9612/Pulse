@@ -5,6 +5,38 @@ All notable changes to Pulse will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v2.0.0] - 2026-11-29
+
+Pulse written again from nothing: a C++ program on Windows alone, with no libraries beside it, that draws the panel of 1.4. The .NET program of 1.x stays in `ResourceMonitor/`; what follows is in `pulse2/`, and described in full in `pulse2/README.md`.
+
+### Changed
+- **One native exe of under 1 MB** (`Pulse2.exe`), with its fonts inside, drawn with Direct2D by the CPU on an opaque background. First readings on the reference PC, single runs: about 0.3% of one core visible and 0.1% hidden in the tray (1.7% and 1.5% in 1.4.0), 42 MB of private memory just started and 57 MB after four hours (130 MB). The panel needs no .NET runtime.
+- **The panel never runs as administrator.** What needs the rights (CPU temperature, power, the fastest core's clock, the programs on each core) is read by a second, small .NET program without a window, the sensors helper, started elevated at logon by one Scheduled Task (`Pulse2 Sensors`). The two talk through shared memory; with the panel closed the helper reads nothing. Without the helper the temperature reads `n/a` and the core bars have one colour.
+- **The five graphs are drawn the same way**: one curve through the readings, the same line width and fade, a dot on the latest value, each with its scale in the corner and as long as the bars under it. Network and disk no longer have straight lines and a flat fill.
+- **The level behind each value** is a box of the same width for all five metrics, and the highest value of the last minute is the edge line going on, fainter, instead of a tick.
+- **The drive bars** are grey and turn red from 80% full.
+- **"PC ~150 W" is what the PC takes from the wall**, as an estimate: to the CPU and the graphics card it adds what the motherboard loses feeding the CPU, 30 to 50 W for the rest and the power supply's own losses. Until 1.4 it was CPU + graphics card + 30 W, which on the reference PC read about 20% less. Without the sensors helper the CPU's part is guessed on a curve that fits processors better than the straight line of 1.x (at rest: 40 to 60 W instead of 11 on a 16-core desktop). The tooltip says what each part is.
+- **Tooltips and menus are drawn by Pulse**, with the panel's fonts and colours. Screen readers do not read them.
+- **Transparency** is the whole panel letting what is behind it show through, a little or more, not the blurred backdrop.
+- **Settings** are in `%APPDATA%\Pulse2\settings.txt`, a few `key=value` lines. The first start takes position, width, theme, accent and density from the files of 1.x, which are only read.
+- **The installer** updates a 1.x in place: it stops it, removes its exe, its two Scheduled Tasks and its autostart, and asks for administrator rights once, only when there is something an administrator must do. Its options are *Start with Windows*, the sensors helper with PawnIO under it, and the desktop shortcut. Details in `docs/INSTALLER.md`. Before this release the installer was run on a PC from which 1.x had been uninstalled, and to update a 2.0 with a newer one; the update in place of a 1.x was not: if it gives trouble, uninstall 1.x from Windows first.
+
+### Added
+- **Reading a past second**: with the mouse on a graph, a line on all five marks that second, with its values and how long ago it was.
+- **How long the graphs show** is a setting: the last minute, 5 minutes, 15 minutes or an hour. On the longer scales a point is the highest value of 5, 15 or 60 seconds, so a spike stays as high as it was; changing scale shows at once all the past there is, up to an hour. The *Appearance* window is now *Settings*.
+- **What the panel shows** is a setting too: the graphics card, the network, the disk activity, the drives and the top programs can be hidden one by one, and so can each drive. The panel gets shorter; CPU and memory are always there.
+- **A NAS, for who has one**: a box under the drives, framed like *Top CPU*, that says whether it is on and how full it is, with a button that turns it on (Wake-on-LAN, repeated while waiting) and off (Windows' own ssh, after asking). Set up in a window of its own, reached from *Settings*; nothing of it exists until then.
+- **A changed display driver** no longer takes Pulse down: Windows says that a display adapter went or came, the NVIDIA library is left alone from that moment, and Pulse starts again by itself five seconds later.
+- **Nothing is drawn when nobody can see it**: hidden in the tray, with the session locked or the display off, Pulse goes on reading.
+- **The tray icon comes back** if the shell loses it.
+- *Search online* in the menu of a program.
+
+### Removed, or not there yet
+- The **SSD temperature**, and the **power of graphics cards other than NVIDIA**: those cards are read from Windows, as Task Manager does (load, memory, temperature where the driver reports it), and Windows does not know the watts.
+- The **blurred backdrop** and an **accent typed as a colour code**.
+- **Vertical scrolling**: the window is as high as its content.
+- The task that **restarted Pulse after an error**, and starting the whole program as administrator.
+
 ## [v1.4.0] - 2026-11-27
 
 The panel redrawn: the same information, each piece in a fixed place. Nothing changes in what Pulse reads or how.
