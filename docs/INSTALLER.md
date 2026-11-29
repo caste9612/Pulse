@@ -156,5 +156,14 @@ A manual run does the same without the release, leaving the two files as artifac
   mistakes, since corrected: the options were ticked from the uninstall entry of the real Pulse 1.x, and so the sensors task
   was registered, pointing into the temporary folder.
 - `admin.ps1` on an empty folder: nothing to do, no request, the tasks of a Pulse 1.x installed elsewhere left alone.
-- **Not yet run: the real Setup** (a fresh install, and the update of a Pulse 1.x with its tasks), the uninstaller, the
-  PawnIO download, and the release workflow on GitHub.
+- **The real Setup, on the reference PC on 29/11/2026** (a 2.0.0-pre1 compiled by hand): run through its wizard after
+  Pulse 1.3.3 had been uninstalled from Windows, with *Start with Windows* and the sensors option ticked. Looked at
+  afterwards: the files above in the folder and nothing of 1.x; the task `Pulse2 Sensors` registered with the highest
+  rights, at logon, pointing into the folder (it replaced the one of the test above); the autostart value pointing at
+  the panel. The panel launched at the end asked Windows for the task three seconds later, the helper was running
+  elevated at once, and CPU temperature and power were in the panel.
+- **The release workflow, run by hand on GitHub the same day**: every step passed, and it left the installer (4 MB)
+  and the portable zip (2.5 MB) as artifacts, with the version of the run in the exe; no release, as meant.
+- **Not yet run: the update in place of a Pulse 1.x with its tasks** (the one above started from an uninstalled 1.x),
+  the update of a 2.0 by a newer one, the uninstaller of a real install, the PawnIO download (the driver was already
+  there), and the workflow on a tag, with its draft release.
