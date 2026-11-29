@@ -332,7 +332,15 @@ static void TipText(int region, Lb& b)
     static const wchar_t* btn[NBTN] = { L"Fit the size to the content", L"Move to a corner of the screen", L"Always on top (click to toggle)", L"Hide (stays in the tray)" };
     if (region >= RG_BTN && region < RG_BTN + NBTN) { b.t(btn[region - RG_BTN]); return; }
     switch (region) {
-    case RG_POWER: b.t(L"Estimated total PC power: CPU + graphics card + about 30 W for the rest"); return;
+    case RG_POWER: {                                                                 // la stima e le sue parti, con quello che è letto e quello che no
+        const Power p = EstimatePower(s);
+        b.t(L"About what the PC takes from the wall, monitors apart: ").r(p.wall).t(L" W.");
+        b.t(L"\nCPU ").r(p.cpu).t(p.cpuRead ? L" W: what it reports, plus the 10% the motherboard loses feeding it." : L" W: guessed from its load. The sensors helper would read it.");
+        if (p.gpuRead) b.t(L"\nGraphics card ").r(p.gpu).t(L" W: what it reports, for the whole card.");
+        else b.t(L"\nGraphics card: no reading, nothing is added for it.");
+        b.t(L"\nThe rest ").r(p.rest).t(L" W: motherboard, memory, drives and fans, more under load.");
+        b.t(L"\nPower supply ").r(p.loss).t(L" W: what it turns into heat, taking it for an 80 Plus Gold.");
+        return; }
     case RG_CPU_TEMP:
         // perché manca: i registri della CPU li legge il processo dei sensori, da amministratore e col driver PawnIO
         if (Has(s.cpuTemp)) b.t(L"CPU temperature: also the thin line in the graph, on the same 0 to 100 scale as the load.");

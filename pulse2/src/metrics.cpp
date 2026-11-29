@@ -187,6 +187,37 @@ static void ReadNet(State& s, float seconds)
     if (lost) g_nicAge = 1000;                                                       // una scheda è sparita: si risceglie al prossimo secondo
 }
 
+// ---- quanto prende il PC dalla presa ----
+// Una stima fatta di due letture e di tre correzioni, con numeri presi da misure pubblicate e controllati sul PC di riferimento:
+//   - la CPU: la potenza che dichiara lei (dal processo dei sensori), più un 10 % che la scheda madre perde per alimentarla e che
+//     lei non vede. Senza quella lettura si stima dal carico, con una curva che sale subito e poi piano, come fanno i processori
+//     (il primo core al lavoro costa molto più dell'ultimo), tra un minimo e un massimo che crescono coi core; più bassi se c'è
+//     una batteria, cioè su un portatile;
+//   - la scheda video: quella che dichiara lei, tutta la scheda. Senza lettura non si aggiunge niente;
+//   - il resto (scheda madre, memoria, dischi, ventole): 30 W a riposo, fino a 50 sotto carico;
+//   - l'alimentatore: rende l'85 % sotto i 100 W e arriva al 91 % da 250 W in su (un 80 Plus Gold); il resto è calore.
+Power EstimatePower(const State& s)
+{
+    static int battery = -1;
+    if (battery < 0) { SYSTEM_POWER_STATUS ps; battery = GetSystemPowerStatus(&ps) && !(ps.BatteryFlag & 128) && ps.BatteryFlag != 255 ? 1 : 0; }
+    Power p = {};
+    p.cpuRead = Has(s.cpuWatt) && s.cpuWatt > 0; p.gpuRead = s.gpuOk && Has(s.gpuWatt) && s.gpuWatt > 0;
+    const float load = Clampf(s.cpu / 100, 0, 1);
+    if (p.cpuRead) p.cpu = s.cpuWatt * 1.10f;
+    else {
+        int cores = 0; for (int i = 0; i < s.ncore; i++) if (i == 0 || s.phys[i] != s.phys[i - 1]) cores++;
+        if (cores < 1) cores = 4;
+        const float lo = battery ? Clampf(.5f * cores, 2, 6) : Clampf(1.25f * cores, 8, 25), hi = battery ? Clampf(5.5f * cores, 15, 80) : Clampf(14.f * cores, 45, 250);
+        p.cpu = (lo + (hi - lo) * sqrtf(load)) * 1.10f;
+    }
+    p.gpu = p.gpuRead ? s.gpuWatt : 0;
+    const float busy = s.gpuOk && s.gpu / 100 > load ? Clampf(s.gpu / 100, 0, 1) : load;
+    p.rest = (battery ? 8 : 30) + (battery ? 7 : 20) * busy;
+    const float dc = p.cpu + p.gpu + p.rest, eff = .85f + .06f * Clampf((dc - 85) / 170, 0, 1);
+    p.wall = dc / eff; p.loss = p.wall - dc;
+    return p;
+}
+
 // ---- il secondo ----
 static LARGE_INTEGER g_freq, g_last;
 

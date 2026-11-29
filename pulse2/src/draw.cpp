@@ -695,11 +695,8 @@ static void DrawPanel(const State& s, const Ui& ui, float W, float H)
     // testata: da quanto è acceso il PC, la stima del consumo; a destra i quattro bottoni
     float hx = 36 + TextW(F_NAME, L"PULSE") + 14;
     { Sb b; Uptime(b, s.uptimeSec); hx += Text(F_TEXT, hx, 16, b.s, C_TEXT2) + 14; }
-    {   // CPU + scheda video + circa 30 W per il resto; senza la lettura vera della CPU è una stima, e lo dice la tilde
-        bool measured = Has(s.cpuWatt) && s.cpuWatt > 0;
-        float cpuW = measured ? s.cpuWatt : (10 + s.cpu * 1.5f > 170 ? 170 : 10 + s.cpu * 1.5f);
-        float total = cpuW + (s.gpuOk && Has(s.gpuWatt) ? s.gpuWatt : 0) + 30;
-        Sb b; b.t(measured ? L"PC " : L"PC ~").r(total).t(L" W"); Text(F_TEXT, hx, 16, b.s, C_TEXT2);     // un consumo, non una temperatura: niente arancione
+    {   // quanto prende il PC dalla presa: una stima (EstimatePower), e lo dice la tilde. Il tooltip dice di che cosa è fatta
+        Sb b; b.t(L"PC ~").r(EstimatePower(s).wall).t(L" W"); Text(F_TEXT, hx, 16, b.s, C_TEXT2);          // un consumo, non una temperatura: niente arancione
     }
     if (ui.hot >= 0 && ui.hot < NBTN) R(BtnX(W, ui.hot), 2, BTN_W, HEADER_H - 4, C_TEXT, .09f);      // il bottone sotto il mouse
     if (ui.picker) R(BtnX(W, BTN_CORNER), 2, BTN_W, HEADER_H - 4, C_TEXT, .09f);

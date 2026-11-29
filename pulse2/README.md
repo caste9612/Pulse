@@ -39,6 +39,14 @@ programs instead of processes) with Direct2D rendered by the CPU, on an opaque b
   its tooltip, **settings** in `%APPDATA%\Pulse2\settings.txt`, a **single instance**. If the shell loses the icon
   (it restarted, was not ready at startup, or a third-party bar hooked the tray later), Pulse 2 puts it back: at once
   when the shell announces itself, otherwise at the next tooltip update, within half a minute.
+- **What the PC takes from the wall**, in the header, with a tilde because it is an estimate: the CPU's own figure plus
+  the 10% the motherboard loses feeding it, the graphics card's figure, 30 to 50 W for the rest, and what the power
+  supply turns into heat (85% efficient under 100 W, 91% from 250 W, as an 80 Plus Gold). On the reference PC at rest
+  that is about 155 W where the plain sum of 1.x said 127. Without the sensors process the CPU's part is guessed from
+  its load, on a curve that rises fast and then slowly, between a floor and a ceiling that grow with the cores (lower
+  ones where there is a battery): at rest it gives 40 to 60 W for the 16 cores of the reference PC, which measured 58;
+  the straight line of 1.x gave 11. The tooltip says what each part is and which ones are readings. Not checked
+  against a wattmeter: there is none here.
 - **How long the graphs show**: the last minute, 5 minutes, 15 minutes or an hour, chosen in the settings window. A
   graph always has 60 points: on the minute a point is a second, on the other scales it is the highest value of 5, 15
   or 60 seconds, so a spike stays as high as it was and loses only its exact second. The seconds of the last hour are

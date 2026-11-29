@@ -48,7 +48,7 @@ Download `Setup-Pulse-vX.Y.Z.exe` (installer) or `Pulse-vX.Y.Z-portable.zip` fro
 - **Top programs**: the six using the most CPU and the most memory, every five seconds, with the processes
   of the same program added up and counted ("chrome ×21"); right-click one to open its folder, see its
   properties, search it online or end it.
-- **System**: uptime and an estimate of the whole PC's power draw.
+- **System**: uptime and an estimate of what the whole PC takes from the wall, power supply losses included.
 - **A NAS, if you have one**: a box under the drives that says whether it is on and how full it is, with a
   button that turns it on (Wake-on-LAN) and off (over ssh). It is set up by hand and does not exist until
   you do: see [The NAS](pulse2/README.md#the-nas).

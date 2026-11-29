@@ -66,6 +66,10 @@ void MetricsInit(State& s);
 void MetricsTick(State& s);
 // La scala dei grafici: 0 l'ultimo minuto, 1 cinque minuti, 2 quindici, 3 un'ora. I punti sono sempre 60: sul minuto un punto è un
 // secondo, sulle altre scale è il valore più alto di 5, 15 o 60 secondi
+// Quanto prende il PC dalla presa, per stima (metrics.cpp): la CPU con quello che la scheda madre perde per alimentarla, la scheda
+// video, il resto, e in fondo le perdite dell'alimentatore. cpuRead e gpuRead dicono se le due parti grosse sono letture o no
+struct Power { float cpu, gpu, rest, loss, wall; bool cpuRead, gpuRead; };
+Power EstimatePower(const State& s);
 void MetricsSetScale(State& s, int scale);
 int GraphScale();
 int GraphStepSeconds();                 // quanti secondi fa un punto

@@ -15,6 +15,7 @@ Pulse written again from nothing: a C++ program on Windows alone, with no librar
 - **The five graphs are drawn the same way**: one curve through the readings, the same line width and fade, a dot on the latest value, each with its scale in the corner and as long as the bars under it. Network and disk no longer have straight lines and a flat fill.
 - **The level behind each value** is a box of the same width for all five metrics, and the highest value of the last minute is the edge line going on, fainter, instead of a tick.
 - **The drive bars** are grey and turn red from 80% full.
+- **"PC ~150 W" is what the PC takes from the wall**, as an estimate: to the CPU and the graphics card it adds what the motherboard loses feeding the CPU, 30 to 50 W for the rest and the power supply's own losses. Until 1.4 it was CPU + graphics card + 30 W, which on the reference PC read about 20% less. Without the sensors helper the CPU's part is guessed on a curve that fits processors better than the straight line of 1.x (at rest: 40 to 60 W instead of 11 on a 16-core desktop). The tooltip says what each part is.
 - **Tooltips and menus are drawn by Pulse**, with the panel's fonts and colours. Screen readers do not read them.
 - **Transparency** is the whole panel letting what is behind it show through, a little or more, not the blurred backdrop.
 - **Settings** are in `%APPDATA%\Pulse2\settings.txt`, a few `key=value` lines. The first start takes position, width, theme, accent and density from the files of 1.x, which are only read.
