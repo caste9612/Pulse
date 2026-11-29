@@ -1,5 +1,5 @@
 param(
-    [string]$ExePath = "C:\Users\wcast\Desktop\resourcemonitor\dist\Pulse.exe",
+    [string]$ExePath = (Join-Path $PSScriptRoot "dist\Pulse.exe"),
     [string]$Label = "current",
     [switch]$ClearCache,
     [int]$DurationSec = 120
@@ -127,7 +127,7 @@ $row = [PSCustomObject]@{
     Threads = $samples[-1].Threads
 }
 
-$csvPath = "C:\Users\wcast\Desktop\resourcemonitor\perf-deep.csv"
+$csvPath = Join-Path $PSScriptRoot "perf-deep.csv"
 if (-not (Test-Path $csvPath)) {
     $row | Export-Csv -Path $csvPath -NoTypeInformation
 } else {

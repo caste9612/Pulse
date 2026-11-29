@@ -121,7 +121,7 @@ The repo includes `measure-deep.ps1`, which:
    - `WaitForInputIdle` time (message loop ready)
    - Working set, private memory, handles and threads after 25 s settle
    - Then every second for `-DurationSec` (default 120): CPU % (average, P95, max), working set (average, min/max, growth) and handles
-4. Appends a row to `perf-deep.csv` (the path is `$csvPath` at the bottom of the script)
+4. Appends a row to `perf-deep.csv`, next to the script
 
 Usage:
 
@@ -129,7 +129,7 @@ Usage:
 ./measure-deep.ps1 -ExePath .\dist\Pulse.exe -Label "baseline" -ClearCache
 ```
 
-`-ExePath` defaults to a path on the author's PC, so pass it. On a PC with an Intel integrated GPU the working set of a newly built exe is about 80 MB higher in its first runs (the Intel driver compiles WPF's shaders for a new executable, then reuses them): compare working sets after a couple of runs; private memory is not affected. `measure.ps1`, the shorter v1.0 script (30 s CPU sample, `perf-history.csv`), predates the rename to `Pulse.exe`: it still stops `ResourceMonitor` processes and looks for a "Resource Monitor" window.
+`-ExePath` defaults to `dist\Pulse.exe` next to the script. On a PC with an Intel integrated GPU the working set of a newly built exe is about 80 MB higher in its first runs (the Intel driver compiles WPF's shaders for a new executable, then reuses them): compare working sets after a couple of runs; private memory is not affected. `measure.ps1`, the shorter v1.0 script (30 s CPU sample, `perf-history.csv`), predates the rename to `Pulse.exe`: it still stops `ResourceMonitor` processes and looks for a "Resource Monitor" window.
 
 History from refactoring (Ryzen 9 7950X reference):
 

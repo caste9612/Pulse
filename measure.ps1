@@ -1,5 +1,5 @@
 param(
-    [string]$ExePath = "C:\Users\wcast\Desktop\resourcemonitor\dist\Pulse.exe",
+    [string]$ExePath = (Join-Path $PSScriptRoot "dist\Pulse.exe"),
     [string]$Label = "current",
     [switch]$ClearCache,
     [int]$IdleSampleSeconds = 30
@@ -103,7 +103,7 @@ $result = [PSCustomObject]@{
 $result | Format-Table -AutoSize | Out-String | Write-Host
 
 # Append to CSV
-$csvPath = "C:\Users\wcast\Desktop\resourcemonitor\perf-history.csv"
+$csvPath = Join-Path $PSScriptRoot "perf-history.csv"
 if (-not (Test-Path $csvPath)) {
     $result | Export-Csv -Path $csvPath -NoTypeInformation
 } else {

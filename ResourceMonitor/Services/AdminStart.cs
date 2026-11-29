@@ -107,9 +107,9 @@ internal static class AdminStart
         return null;
     }
 
-    // il Task Scheduler restituisce l'utente come l'ha registrato chi ha creato il task: solo il nome ("wcast", il task di
-    // schtasks della 1.2.0), dominio e nome, il SID (il modello dell'installer). Le forme comuni si confrontano senza chiedere
-    // al sistema; le altre (UPN) passano dal SID
+    // il Task Scheduler restituisce l'utente come l'ha registrato chi ha creato il task: solo il nome (il task di schtasks
+    // della 1.2.0), dominio e nome, il SID (il modello dell'installer). Le forme comuni si confrontano senza chiedere al
+    // sistema; le altre (UPN) passano dal SID
     private static bool IsCurrentUser(string? userId)
     {
         if (string.IsNullOrWhiteSpace(userId)) return false;
