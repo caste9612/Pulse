@@ -56,9 +56,9 @@ struct State {
     ULONGLONG uptimeSec;
     // il NAS, se nelle impostazioni ce n'è uno: il nome da scrivere, che cosa dice la sua porta (1 risponde, 0 no, -1 non si sa
     // ancora), lo stato da mostrare (NAS_...), se in questo stato il tasto fa qualcosa, e quello che ssh ha risposto quando non si
-    // è spento (vuoto se non ha detto niente). Mentre si aspetta: da quanti secondi, e quanta parte dell'attesa è passata (0..1).
-    // Lo spazio sulle sue cartelle, in GB, se le impostazioni dicono quali leggere e la lettura riesce (nasTotalGb 0 = non si sa)
-    bool nas, nasCan; wchar_t nasName[24], nasWhy[96]; int nasUp, nasState, nasWaitSec; float nasWait, nasFreeGb, nasTotalGb;
+    // è spento (vuoto se non ha detto niente). Mentre si aspetta: da quanti secondi. Lo spazio sulle sue cartelle, in GB, se le
+    // impostazioni dicono quali leggere e la lettura riesce (nasTotalGb 0 = non si sa)
+    bool nas, nasCan; wchar_t nasName[24], nasWhy[96]; int nasUp, nasState, nasWaitSec; float nasFreeGb, nasTotalGb;
 };
 
 // letture veloci, a ogni secondo, sul thread della finestra (metrics.cpp)

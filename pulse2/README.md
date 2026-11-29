@@ -49,11 +49,11 @@ programs instead of processes) with Direct2D rendered by the CPU, on an opaque b
   tells Pulse 2 that a display adapter went or came: from that moment the library is not called, and five seconds after
   the last notice Pulse 2 starts again by itself, as Pulse 1.x does. A crashing call is caught anyway (`__try`) and
   turns the GPU readings off instead of taking the process down.
-- **A NAS, if there is one**: a row under the drives, made like theirs: its name, a dot in the colour of its state, the
-  same bar, the text in the same column, and a power button at the end; the same command is in the tray menu. The bar
-  says how full the NAS is when the settings name its folders, is empty when it is off, and fills or empties with the
-  time that passes while Pulse 2 waits for it to turn on or off. Nothing of it exists until the settings have a
-  `nas_host` line: no row, no menu entry, no connection ever opened. See [The NAS](#the-nas).
+- **A NAS, if there is one**: a box of its own between the drives and the programs, framed and titled like *Top CPU*.
+  In it a dot in the colour of its state, the state in words, what is going on (how much space is left, when the
+  settings name its folders; how long the wait has lasted; why it did not turn off) and a button, *TURN ON* or *TURN
+  OFF*, which is not there while Pulse 2 waits; the same command is in the tray menu. Nothing of it exists until the
+  settings have a `nas_host` line: no box, no menu entry, no connection ever opened. See [The NAS](#the-nas).
 - **Drawing only when someone can see it**: hidden in the tray, with the session locked or the display off, Pulse 2
   keeps reading, so the last minute is there when it comes back, but draws nothing.
 - **Tooltips** for the cores, the memory, the GPU, the power estimate, the header buttons and each program row, and the
@@ -104,13 +104,13 @@ they are. The address, the MAC and the command live only in that file.
 | `nas_mac=AA:BB:CC:DD:EE:FF` | to turn it on. Without it the button does nothing when the NAS is off |
 | `nas_broadcast=<address>` | where the wake packet goes (255.255.255.255 when the line is missing) |
 | `nas_ssh=<host in ~/.ssh/config>` and `nas_off=<command>` | to turn it off. Without them the button does nothing when the NAS is on |
-| `nas_path=S:\` or `nas_path=\\name\folder` | its folders whose space the row shows, up to four separated by `;` and added up (name one per volume). Without it the row says only `online` |
+| `nas_path=S:\` or `nas_path=\\name\folder` | its folders whose space the box shows, up to four separated by `;` and added up (name one per volume). Without it the box says only that the NAS is reachable |
 
 - **On or off**: a connection to the port, which must succeed within half a second, every ten seconds; every two while
   Pulse 2 waits for it to turn on or off.
 - **How full**: the space of the folders of `nas_path`, read right after the port has answered, every thirty seconds
   and never while waiting for it to turn off: asked of a NAS that is off, Windows would wait a long time. If one of the
-  folders cannot be read the row goes back to `online`: never a sum of only some of them.
+  folders cannot be read the box says only that the NAS is reachable: never a sum of only some of them.
 - **Turning it on** sends the Wake-on-LAN packet three times, from the network adapter that reaches the NAS, and again
   every ten seconds while it waits for the port to answer, up to three minutes. One packet alone is lost on a NAS that
   is still shutting down: its port goes silent long before it is really off, and until then it does not listen. The
@@ -120,9 +120,9 @@ they are. The address, the MAC and the command live only in that file.
   and the right to shut down must already be in place on the NAS. The shutdown has worked when the NAS stops answering,
   whatever ssh returns.
 - **When it does not turn off**: if the command fails on the NAS itself (a missing permission, a command that is not
-  there), the row says so as soon as ssh returns, and the button's tooltip gives the last line ssh wrote, for example
-  `sudo: a password is required`. If ssh did not get there, or the command returned no error, the row waits a minute
-  and then says the NAS still answers, with ssh's line if there was one.
+  there), the box says so as soon as ssh returns, with the last line ssh wrote next to it, for example
+  `sudo: a password is required` (in full in the button's tooltip). If ssh did not get there, or the command returned
+  no error, the box waits a minute and then says the NAS still answers, with ssh's line if there was one.
 
 Checked on the reference PC on 28/11/2026 against a stand-in on the PC itself, a port that opens and closes and a
 receiver for the wake packet: the row follows the port, the three packets arrive as they should (102 bytes, six `FF`
@@ -134,6 +134,8 @@ command that succeeds, with the port closing four seconds later, ends as off. Th
 drives standing in for the folders (the row said 374 GB free of 1.4 TB, their sum according to Windows) and then with
 two network drives of a real NAS.
 The repeated packet was counted on the stand-in: nine in 25 seconds, none once the port answers.
+Until 29/11/2026 the NAS was a row among the drives, and "the row" above is that one; the box took its place that day,
+and the wake test was run again on it (the click on the button, the wait with its seconds, the space once it answers).
 On 29/11/2026 a real NAS was turned off from the row: its port went silent within 18 seconds of the command. It did
 not come back on: the packet, sent again for two minutes once it was off, got no answer, so Wake-on-LAN was not on
 there.

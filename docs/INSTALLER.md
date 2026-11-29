@@ -82,7 +82,8 @@ request for administrator rights and none when there is nothing an administrator
 - stops a Pulse 1.x that runs from the folder (elevated or not) and the sensors helper that runs from the folder;
 - removes the two tasks of Pulse 1.x that start the `Pulse.exe` of the folder;
 - registers the sensors task (`-Register`), for the user who installs even when another account confirms the request, or
-  removes it (`-Remove`, when the option is not ticked);
+  removes it (`-Remove`, when the option is not ticked) if it starts a file of the folder. The task has one name for the
+  whole PC: uninstalling one copy of Pulse must not take the task away from another;
 - installs PawnIO from its downloaded setup (`-PawnIO`).
 
 It touches only processes that run from the folder it is given, tasks of 1.x that point into that folder, and the sensors

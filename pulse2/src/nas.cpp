@@ -254,9 +254,8 @@ void NasTick(State& s)
     // un'attesa scaduta resta scritta finché la porta non cambia idea
     if ((g_failed == NAS_START_FAILED && s.nasUp == 1) || (g_failed == NAS_STOP_FAILED && s.nasUp == 0)) g_failed = 0;
     s.nasState = g_pending ? g_pending : g_failed ? g_failed : s.nasUp == 1 ? NAS_ONLINE : s.nasUp == 0 ? NAS_OFFLINE : NAS_UNKNOWN;
-    // mentre si aspetta: da quanto, e quanta parte dell'attesa è passata (la barra della riga la disegna)
-    const ULONGLONG limit = g_pending == NAS_STARTING ? START_WAIT_MS : STOP_WAIT_MS, now = g_pending ? GetTickCount64() - g_since : 0;
-    s.nasWaitSec = (int)(now / 1000); s.nasWait = g_pending ? Clampf((float)now / (float)limit, 0, 1) : 0;
+    // mentre si aspetta: da quanto (il riquadro lo scrive accanto allo stato)
+    s.nasWaitSec = g_pending ? (int)((GetTickCount64() - g_since) / 1000) : 0;
     if (s.nasUp != 1) s.nasFreeGb = s.nasTotalGb = 0;                                // lo spazio vale solo mentre risponde
     // il perché, se ssh ne ha dato uno: vale finché la riga dice che non si è spento
     s.nasWhy[0] = 0; if (s.nasState == NAS_STOP_FAILED && g_sshCode > 0 && g_why[0]) MultiByteToWideChar(CP_ACP, 0, g_why, -1, s.nasWhy, 96);

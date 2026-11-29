@@ -13,7 +13,8 @@
 #   - con -Register registra il task «Pulse2 Sensors» dal modello (task-sensors.xml): all'accesso dell'utente che installa (-User,
 #     il suo SID: resta lui anche se a confermare la richiesta è un altro account), coi diritti massimi, senza limite di durata.
 #     Il nome è lo stesso che il pannello chiede di avviare (pulse2\src\sensors.cpp): vanno cambiati insieme;
-#   - con -Remove lo toglie;
+#   - con -Remove lo toglie, se avvia un file di -Dir (il nome del task è uno per tutto il PC: un'altra copia di Pulse può
+#     averlo preso, e non è questa disinstallazione a doverglielo togliere);
 #   - con -PawnIO <setup> installa il driver PawnIO dal suo setup, già scaricato e controllato dall'installer.
 # Tocca solo processi che stanno sotto -Dir, i task di Pulse 1.x che avviano il Pulse.exe di -Dir, e il task dei sensori.
 # Con -NoElevate non chiede mai i diritti: se servirebbero risponde «refused» (lo usa la build di prova dell'installer).
@@ -59,8 +60,11 @@ try {
   # quello che si può fare senza diritti: il Pulse 1.x non elevato
   foreach ($p in @(OldPulse | Where-Object { $_.Path })) { Stop-Process -Id $p.Id -Force; [void]$p.WaitForExit(5000); $done += "stopped Pulse 1.x ($($p.Id))" }
 
+  # Il task dei sensori ha un nome solo per tutto il PC. È di questa installazione se avvia un file di -Dir: solo allora -Remove
+  # lo toglie (disinstallare una copia non deve spegnere i sensori di un'altra). -Register invece lo prende comunque
   $task = Get-ScheduledTask -TaskName $sensorsTask -TaskPath '\' -ErrorAction SilentlyContinue
-  $need = $Register -or $PawnIO -or ($Remove -and $task) -or @(OldTasks).Count -or @(OldPulse).Count -or @(Ours 'Pulse2.Sensors').Count
+  $taskHere = [bool]($task -and ($task.Actions | Where-Object { $_.Execute -and (Under $_.Execute.Trim('"')) }))
+  $need = $Register -or $PawnIO -or ($Remove -and $taskHere) -or @(OldTasks).Count -or @(OldPulse).Count -or @(Ours 'Pulse2.Sensors').Count
   if (-not $need) { Report 'ok' ($done + 'nothing needed administrator rights'); exit 0 }
 
   if (-not $isAdmin) {
@@ -77,13 +81,14 @@ try {
   }
 
   foreach ($p in @(OldPulse)) { if (Under $p.Path) { Stop-Process -Id $p.Id -Force; [void]$p.WaitForExit(5000); $done += "stopped Pulse 1.x ($($p.Id))" } }
-  if ($task) { Stop-ScheduledTask -TaskName $sensorsTask -TaskPath '\' -ErrorAction SilentlyContinue }
+  # il task in corso si ferma se è di qui, o se sta per essere sostituito: il suo processo dei sensori terrebbe il posto al nuovo
+  if ($task -and ($taskHere -or $Register)) { Stop-ScheduledTask -TaskName $sensorsTask -TaskPath '\' -ErrorAction SilentlyContinue; $done += 'stopped the running sensors task' }
   foreach ($p in @(Ours 'Pulse2.Sensors')) { if (Under $p.Path) { Stop-Process -Id $p.Id -Force; [void]$p.WaitForExit(5000); $done += "stopped the sensors process ($($p.Id))" } }
   foreach ($t in @(OldTasks)) {
     # -ErrorAction esplicito: i cmdlet del modulo ScheduledTasks non seguono $ErrorActionPreference dello script
     Unregister-ScheduledTask -TaskName $t.TaskName -TaskPath '\' -Confirm:$false -ErrorAction Stop; $done += "removed the task `"$($t.TaskName)`" of Pulse 1.x"
   }
-  if ($Remove -and $task) { Unregister-ScheduledTask -TaskName $sensorsTask -TaskPath '\' -Confirm:$false -ErrorAction Stop; $done += 'removed the sensors task' }
+  if ($Remove -and $taskHere) { Unregister-ScheduledTask -TaskName $sensorsTask -TaskPath '\' -Confirm:$false -ErrorAction Stop; $done += 'removed the sensors task' }
   if ($Register) {
     $xml = Get-Content -LiteralPath $Template -Raw -Encoding UTF8
     $xml = $xml.Replace('PULSE_EXE', [Security.SecurityElement]::Escape($Exe)).Replace('PULSE_USER', $User)
