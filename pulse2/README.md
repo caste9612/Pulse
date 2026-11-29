@@ -48,8 +48,9 @@ programs instead of processes) with Direct2D rendered by the CPU, on an opaque b
 - **Drives**: one row each, with a grey bar that turns red from 80% full.
 - **The window**: no frame, dragged by its header, resized from its left and right edges; its height is always the
   content's. Dragged near an edge of the screen's work area it stops 12 units from it. Header buttons: fit, corner
-  (four arrows open under it, one per corner of the screen), always on top, hide. Light and dark theme, or the one
-  Windows uses.
+  (four arrows open under it, one per corner of the screen; they stay open while the mouse is on the panel and close
+  when it leaves, at a click elsewhere, at Esc or when the panel is dragged), always on top, hide. Light and dark
+  theme, or the one Windows uses.
 - **Tray icon** with its menu (show or hide, theme, always on top, start with Windows, exit) and the three loads in
   its tooltip, **settings** in `%APPDATA%\Pulse2\settings.txt`, a **single instance**. If the shell loses the icon
   (it restarted, was not ready at startup, or a third-party bar hooked the tray later), Pulse 2 puts it back: at once

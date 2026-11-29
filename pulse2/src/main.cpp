@@ -768,6 +768,21 @@ static void SetHover(HWND hwnd, int button, int region, int arrow, int cross)
     g_ui.hot = button; g_ui.hotRegion = region; g_ui.hotArrow = arrow; g_ui.cross = cross; InvalidateRect(hwnd, nullptr, FALSE);
 }
 static void NoHover(HWND hwnd) { SetHover(hwnd, -1, 0, -1, 0); TipArm(hwnd, 0, g_tipAt); }
+// Il mouse è ancora sulla finestra? Per Windows «uscire» dall'area del pannello vuol dire anche passare sulla testata o su un
+// bordo, che tratta come cornice: tra il bottone dell'angolo e le sue frecce ci sono due unità di testata, e a chiudere la scelta
+// lì il mouse non arrivava mai alle frecce. In prova (--test-hover) vale l'ultimo punto arrivato come messaggio
+static POINT g_mouseAt; static bool g_ncTracking;
+static bool MouseOnPanel(HWND hwnd)
+{
+    POINT p = g_mouseAt; if (!g_testHover && !GetCursorPos(&p)) return false;
+    RECT r; GetWindowRect(hwnd, &r); return PtInRect(&r, p) != 0;
+}
+// La scelta dell'angolo è aperta e il mouse è sulla cornice: Windows deve dire quando la lascia, per chiuderla se è uscito davvero
+static void TrackFrame(HWND hwnd)
+{
+    if (!g_ui.picker || g_ncTracking || g_testHover) return;
+    TRACKMOUSEEVENT t = { sizeof(t), TME_LEAVE | TME_NONCLIENT, hwnd, 0 }; g_ncTracking = TrackMouseEvent(&t) != 0;
+}
 
 static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
@@ -783,7 +798,11 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return HTCLIENT; }
     case WM_NCLBUTTONDBLCLK: return 0;                                              // il doppio clic sulla testata non ingrandisce niente
     case WM_NCRBUTTONUP: return 0;
-    case WM_NCMOUSEMOVE: NoHover(hwnd); break;
+    case WM_NCMOUSEMOVE:                                                            // sulla testata o su un bordo: niente resta acceso, ma la scelta dell'angolo resta
+        NoHover(hwnd); TrackFrame(hwnd);
+        break;
+    case WM_NCMOUSELEAVE: g_ncTracking = false; if (!MouseOnPanel(hwnd)) SetPicker(hwnd, false); break;   // uscito dalla cornice: fuori davvero, o di nuovo dentro
+    case WM_ENTERSIZEMOVE: SetPicker(hwnd, false); break;                           // trascinare o allargare il pannello chiude la scelta dell'angolo
     case WM_SHOWWINDOW: if (!wp) NoHover(hwnd); break;                             // nascosto nel tray: niente resta acceso
     case WM_MENU_CLOSED: SetHover(hwnd, -1, 0, -1, 0); return 0;                    // il prossimo movimento del mouse dirà che cosa c'è sotto
     case WM_GPU_CHANGED: SetTimer(hwnd, TIMER_GPU, 5000, nullptr); return 0;        // ogni avviso fa ripartire i cinque secondi
@@ -852,10 +871,13 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             const int x = GET_X_LPARAM(lp), y = GET_Y_LPARAM(lp), arrow = ArrowAt(hwnd, x, y), region = arrow >= 0 ? 0 : RegionAt(hwnd, x, y);
             RECT rc; GetClientRect(hwnd, &rc); const float sc = Scale(hwnd);
             SetHover(hwnd, ButtonAt(hwnd, x, y), region, arrow, GraphSecondAt(g_state, rc.right / sc, x / sc, y / sc) + 1);
-            POINT at = { x, y }; ClientToScreen(hwnd, &at); TipArm(hwnd, region, at);
+            POINT at = { x, y }; ClientToScreen(hwnd, &at); TipArm(hwnd, region, at); g_mouseAt = at;
         }
         return 0;
-    case WM_MOUSELEAVE: g_tracking = false; NoHover(hwnd); if (GetCapture() != hwnd) SetPicker(hwnd, false); return 0;
+    case WM_MOUSELEAVE:                                                             // la scelta dell'angolo si chiude solo se il mouse ha lasciato la finestra, non se è passato sulla testata
+        g_tracking = false; NoHover(hwnd);
+        if (GetCapture() != hwnd) { if (MouseOnPanel(hwnd)) TrackFrame(hwnd); else SetPicker(hwnd, false); }
+        return 0;
     case WM_KEYDOWN: if (wp == VK_ESCAPE) SetPicker(hwnd, false); return 0;
     case WM_ACTIVATE: if (LOWORD(wp) == WA_INACTIVE) SetPicker(hwnd, false); break;
     case WM_LBUTTONDOWN: {
