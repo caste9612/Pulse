@@ -7,7 +7,34 @@
 #include <winternl.h>
 #include <iphlpapi.h>
 
-static void Push(float* h, float v) { for (int i = 0; i < HIST - 1; i++) h[i] = h[i + 1]; h[HIST - 1] = v; }
+// ---- la scala dei grafici ----
+// Un grafico ha sempre 60 punti. Sulla scala di un minuto un punto è un secondo; sulle altre è il valore più alto di 5, 15 o 60
+// secondi, così un picco resta alto quanto è stato. Qui stanno i secondi dell'ultima ora, per le nove serie; i punti si rifanno da
+// loro a ogni secondo, e cambiando scala si ha subito tutto il passato che c'è. I punti hanno confini fissi (multipli del loro
+// numero di secondi), così il grafico scorre di un passo quando un punto è completo e l'ultimo, incompleto, cresce sul posto.
+enum { RING = 3600, NSERIES = 9, S_CT = 3, S_GT = 4 };                               // le serie 3 e 4 sono le temperature: NONE dove non c'erano
+static float g_ring[NSERIES][RING]; static unsigned g_seconds; static int g_scale;
+static const int kStepSec[4] = { 1, 5, 15, 60 };
+int GraphScale() { return g_scale; }
+int GraphStepSeconds() { return kStepSec[g_scale]; }
+static void Rebuild(State& s)
+{
+    float* h[NSERIES] = { s.hCpu, s.hRam, s.hGpu, s.hCt, s.hGt, s.hDown, s.hUp, s.hDr, s.hDw };
+    const unsigned n = (unsigned)kStepSec[g_scale], T = g_seconds; if (!T) return;
+    const unsigned newest = (T - 1) / n, oldest = T > RING ? T - RING : 0;           // l'ultimo punto, e il secondo più vecchio che c'è ancora
+    for (int j = 0; j < HIST; j++) {
+        const unsigned back = (unsigned)(HIST - 1 - j);
+        for (int k = 0; k < NSERIES; k++) {
+            float v = k == S_CT || k == S_GT ? NONE : 0;                             // prima dell'avvio: niente
+            if (newest >= back) {
+                unsigned from = (newest - back) * n, to = from + n; if (to > T) to = T; if (from < oldest) from = oldest;
+                for (unsigned t = from; t < to; t++) { const float x = g_ring[k][t % RING]; if (x > v) v = x; }
+            }
+            h[k][j] = v;
+        }
+    }
+}
+void MetricsSetScale(State& s, int scale) { g_scale = scale < 0 || scale > 3 ? 0 : scale; Rebuild(s); }
 
 Nice NiceScale(float m)
 {
@@ -168,6 +195,7 @@ void MetricsInit(State& s)
     ZeroMemory(&s, sizeof(s));
     s.cpuTemp = s.cpuWatt = s.gpuTemp = s.gpuWatt = s.pingMs = NONE;
     for (int i = 0; i < HIST; i++) s.hCt[i] = s.hGt[i] = NONE;
+    g_seconds = 0;
     ReadTopology(s);
     QueryPerformanceFrequency(&g_freq); QueryPerformanceCounter(&g_last);
     ReadCpu(s); ReadRam(s); ReadDisk(s, 0); ReadNet(s, 0);                           // la prima lettura dà solo il punto di partenza
@@ -181,7 +209,8 @@ void MetricsTick(State& s)
     if (seconds < .05f) return;
     ReadCpu(s); ReadRam(s); ReadDisk(s, seconds); ReadNet(s, seconds);
     s.uptimeSec = GetTickCount64() / 1000;
-    Push(s.hCpu, s.cpu); Push(s.hRam, s.ramPct); Push(s.hGpu, s.gpuOk ? s.gpu : 0);
-    Push(s.hCt, s.cpuTemp); Push(s.hGt, s.gpuOk ? s.gpuTemp : NONE);
-    Push(s.hDown, s.down); Push(s.hUp, s.up); Push(s.hDr, s.dr); Push(s.hDw, s.dw);
+    // il secondo appena letto va tra quelli dell'ultima ora, e i punti dei grafici si rifanno sulla scala in uso
+    const float now9[NSERIES] = { s.cpu, s.ramPct, s.gpuOk ? s.gpu : 0, s.cpuTemp, s.gpuOk ? s.gpuTemp : NONE, s.down, s.up, s.dr, s.dw };
+    for (int k = 0; k < NSERIES; k++) g_ring[k][g_seconds % RING] = now9[k];
+    g_seconds++; Rebuild(s);
 }

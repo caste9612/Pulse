@@ -53,14 +53,16 @@ Download `Setup-Pulse-vX.Y.Z.exe` (installer) or `Pulse-vX.Y.Z-portable.zip` fro
   button that turns it on (Wake-on-LAN) and off (over ssh). It is set up by hand and does not exist until
   you do: see [The NAS](pulse2/README.md#the-nas).
 
-Every value has a graph of the last 60 seconds, all five drawn the same way and starting at the same place:
+Every value has a graph of the last minute (or of the last 5 minutes, 15 minutes or hour: it is a setting),
+all five drawn the same way and starting at the same place:
 load and temperature for CPU and GPU, download over upload and read over write for network and disk, on a
 scale written in the corner. Behind each value is its level of the moment, with the highest of the last
 minute marked. Move the mouse over a graph and a line on all five marks that second, with its values.
 
 The header has a **fit** button (the smallest size that shows everything) and a **corner** button (sends
 the widget to a corner of its screen). The tray menu switches between dark, light and Windows theme, opens
-*Appearance…* (accent, transparency, density) and toggles *Always on top* and *Start with Windows*.
+*Settings…* (accent, transparency, density, how long the graphs show) and toggles *Always on top* and
+*Start with Windows*.
 Hidden in the tray, with the session locked or the display off, Pulse keeps reading and draws nothing.
 
 ## CPU temperature and power

@@ -29,7 +29,7 @@ static ID2D1SolidColorBrush* g_br;
 static ID2D1BitmapBrush* g_dots;
 static ID2D1LinearGradientBrush* g_grad[5];  // CPU, RAM, GPU: dall'alto in basso; rete e disco: dai due bordi verso l'asse
 // le parti fisse, già disegnate: valgono per una larghezza, un'altezza e un tema
-static ID2D1Bitmap* g_static; static float g_staticW, g_staticH; static const Theme* g_staticTheme;
+static ID2D1Bitmap* g_static; static float g_staticW, g_staticH; static const Theme* g_staticTheme; static int g_staticScale;
 
 // scuro: quello di sempre. Chiaro: i colori di Pulse 1.4 col tema chiaro di Reticle, presi dalla sua finestra. Non sono costanti
 // per un colore solo: l'accento, che si sceglie dalla finestra Aspetto (DrawSetAccent)
@@ -244,12 +244,16 @@ static void Arrow(FontId f, float x, float ymid, bool down, unsigned col)
 // il passo tra un secondo e il successivo in un grafico largo w: la curva va da un bordo all'altro del letto, lunga quanto le barre
 // che ha sotto; il punto sull'ultimo valore sta a cavallo del bordo destro
 static float StepX(float w) { return w / (HIST - 1); }
-// il letto di un grafico: puntini, e una riga ogni 10 secondi alla stessa x in tutti i grafici. Fa parte delle parti fisse
+// Le tacche del tempo cadono sempre su un numero tondo: ogni dieci punti sulla scala di un minuto e su quella di un'ora (10
+// secondi, 10 minuti), ogni dodici su quelle di cinque e quindici minuti (1 minuto, 3 minuti). Cinque tacche, oppure quattro
+static int TickStep() { const int sc = GraphScale(); return sc == 1 || sc == 2 ? 12 : 10; }
+static int TickCount() { return (HIST - 1) / TickStep(); }
+// il letto di un grafico: puntini, e una riga a ogni tacca del tempo alla stessa x in tutti i grafici. Fa parte delle parti fisse
 static void Bed(float x, float y, float w, float h)
 {
     if (g_dots) { g_dots->SetTransform(D2D1::Matrix3x2F::Translation(x, y)); g_rt->FillRectangle(D2D1::RectF(x, y, x + w, y + h), g_dots); }
-    const float xw = StepX(w);
-    for (int k = 1; k <= 5; k++) R(floorf(x + (HIST - 1 - 10 * k) * xw + .5f), y, 1, h, C_TEXT, g_theme->grid);
+    const float xw = StepX(w); const int step = TickStep();
+    for (int k = 1; k <= TickCount(); k++) R(floorf(x + (HIST - 1 - step * k) * xw + .5f), y, 1, h, C_TEXT, g_theme->grid);
 }
 // ---- la curva dei grafici: una sola per tutti e cinque ----
 // Passa per i valori, e tra un valore e il successivo non sale né scende oltre i due (pendenze di Steffen): un picco di rete o di
@@ -571,14 +575,18 @@ static void DrawStatic(float W, float H, List list)
     for (int i = 0; i < 5; i++) { Bed(l.GX, lanes[i], l.GW, 32); if (i < 4) R(l.X, lanes[i] + (i < 3 ? 55 : 57) + l.air / 2, l.RW, 1, C_LINESOFT); }
     // il righello del tempo, sotto l'ultimo grafico: vale per tutti e cinque
     const float xw = StepX(l.GW);
-    for (int k = 5; k >= 1; k--) { Sb b; b.i(k * 10).t(L" s"); float w = TextW(F_MONO9, b.s); Text(F_MONO9, l.GX + (HIST - 1 - 10 * k) * xw - w / 2, l.yDsk + 43, b.s, C_MUTED); }
+    const int step = TickStep(), sec = GraphStepSeconds();                           // in secondi sulla scala di un minuto, in minuti sulle altre
+    for (int k = TickCount(); k >= 1; k--) {
+        Sb b; if (sec == 1) b.i(k * step).t(L" s"); else b.i(k * step * sec / 60).t(L" min");
+        float w = TextW(F_MONO9, b.s); Text(F_MONO9, l.GX + (HIST - 1 - step * k) * xw - w / 2, l.yDsk + 43, b.s, C_MUTED);
+    }
     Text(F_MONO9, l.GX + l.GW, l.yDsk + 43, L"now", C_MUTED, true);
     LegendFrame(l.X, l.yTop, l.tw, l.topH, L"TOP CPU"); LegendFrame(l.X + l.RW - l.tw, l.yTop, l.tw, l.topH, L"TOP RAM");
 }
 // l'immagine delle parti fisse per questo bersaglio; se non si riesce a farla, le parti fisse si disegnano a ogni fotogramma
 static bool StaticReady(float W, float H, List list)
 {
-    if (g_static && g_staticW == W && g_staticH == H && g_staticTheme == g_theme) return true;
+    if (g_static && g_staticW == W && g_staticH == H && g_staticTheme == g_theme && g_staticScale == GraphScale()) return true;   // righello e tacche dipendono dalla scala
     Rel(g_static);
     ID2D1BitmapRenderTarget* crt = nullptr; D2D1_SIZE_F sz = D2D1::SizeF(W, H);
     if (FAILED(g_rt->CreateCompatibleRenderTarget(&sz, nullptr, nullptr, D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS_NONE, &crt))) return false;
@@ -586,7 +594,7 @@ static bool StaticReady(float W, float H, List list)
     crt->BeginDraw(); crt->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE); DrawStatic(W, H, list);
     bool ok = SUCCEEDED(crt->EndDraw()) && SUCCEEDED(crt->GetBitmap(&g_static));
     g_rt = target; crt->Release();
-    if (ok) { g_staticW = W; g_staticH = H; g_staticTheme = g_theme; }
+    if (ok) { g_staticW = W; g_staticH = H; g_staticTheme = g_theme; g_staticScale = GraphScale(); }
     return ok;
 }
 
@@ -667,7 +675,10 @@ static void Cross(const State& s, const Layout& l, int i)
     for (int k = 0; k < 3; k++) if (t[k].n) Plate(px(k), frac[k] > .5f ? lanes[k] + 18 : lanes[k] + 1, t[k].s, 0);
     for (int k = 0; k < 2; k++) { Plate(px(3 + 2 * k), lanes[3 + k] + 1, t[3 + 2 * k].s, 1); Plate(px(4 + 2 * k), lanes[3 + k] + 18, t[4 + 2 * k].s, 2); }
     // sul righello: quanti secondi fa
-    Sb ago; if (i == HIST - 1) ago.t(L"now"); else ago.i(HIST - 1 - i).t(L" s ago");
+    // quanto tempo fa: in secondi sotto il minuto, in minuti tondi quando lo sono, altrimenti minuti e secondi
+    Sb ago; const int past = (HIST - 1 - i) * GraphStepSeconds();
+    if (i == HIST - 1) ago.t(L"now"); else if (past < 60) ago.i(past).t(L" s ago"); else if (past % 60 == 0) ago.i(past / 60).t(L" min ago");
+    else ago.i(past / 60).c(L':').c((wchar_t)(L'0' + past % 60 / 10)).c((wchar_t)(L'0' + past % 10)).t(L" ago");
     const float w = floorf(TextW(F_MONO9, ago.s) + 9), tx = Clampf(floorf(cx - w / 2), l.GX, l.GX + l.GW - w);
     R(tx, l.yDsk + 37, w, 13, C_TEXT); Text(F_MONO9, tx + 4, l.yDsk + 43.5f, ago.s, C_BG);
 }
@@ -907,14 +918,17 @@ bool DrawToDc(HDC memdc, int w, int h, float dpi, const State& s, const Ui& ui)
     return SUCCEEDED(dc->EndDraw());
 }
 
-// ---- la finestra Aspetto (popups.cpp): quattro riquadri con la legenda sulla cornice, come quelli degli elenchi. I colori sono
-// cinque tessere in fila col nome dentro; le altre scelte una riga l'una, con un cerchio pieno su quella in uso ----
-static const float kApW = 372, kApH = 284;
+// ---- la finestra delle impostazioni (popups.cpp; era «Aspetto», e i nomi qui dentro sono rimasti): cinque riquadri con la legenda
+// sulla cornice, come quelli degli elenchi. I colori sono cinque tessere in fila col nome dentro; le altre scelte una riga l'una,
+// con un cerchio pieno su quella in uso ----
+static const float kApW = 372, kApH = 332;
 struct ApBox { float x, y, w, h; const wchar_t* legend; };
-static const ApBox kApBox[AP_GROUPS] = { { 14, 20, 344, 54, L"ACCENT" }, { 14, 92, 165, 92, L"THEME" }, { 193, 92, 165, 92, L"TRANSPARENCY" }, { 14, 202, 165, 68, L"DENSITY" } };
+static const ApBox kApBox[AP_GROUPS] = { { 14, 20, 344, 54, L"ACCENT" }, { 14, 92, 165, 92, L"THEME" }, { 193, 92, 165, 92, L"TRANSPARENCY" }, { 14, 202, 165, 68, L"DENSITY" },
+                                         { 193, 202, 165, 116, L"GRAPHS SHOW" } };
 static const wchar_t* const kApLabel[AP_GROUPS][NACCENT] = {
-    { L"green", L"amber", L"cyan", L"lime", L"Windows" }, { L"Dark", L"Light", L"Follow Windows" }, { L"Off", L"Low", L"High" }, { L"Compact", L"Comfortable" } };
-static const int kApCount[AP_GROUPS] = { NACCENT, 3, 3, 2 };
+    { L"green", L"amber", L"cyan", L"lime", L"Windows" }, { L"Dark", L"Light", L"Follow Windows" }, { L"Off", L"Low", L"High" }, { L"Compact", L"Comfortable" },
+    { L"The last minute", L"5 minutes", L"15 minutes", L"1 hour" } };
+static const int kApCount[AP_GROUPS] = { NACCENT, 3, 3, 2, 4 };
 struct ApOpt { int group, value; float x, y, w, h; };
 static int ApOptions(ApOpt* o)
 {
@@ -929,7 +943,7 @@ static int ApOptions(ApOpt* o)
 void AppearanceSize(float& w, float& h) { w = kApW; h = kApH; }
 int AppearanceAt(float x, float y)
 {
-    ApOpt o[16]; const int n = ApOptions(o);
+    ApOpt o[24]; const int n = ApOptions(o);
     for (int i = 0; i < n; i++) if (x >= o[i].x && x < o[i].x + o[i].w && y >= o[i].y && y < o[i].y + o[i].h) return o[i].group * 16 + o[i].value;
     return -1;
 }
@@ -938,7 +952,7 @@ void AppearancePaint(HDC dc, int wpx, int hpx, float dpi, const Appearance& a)
     if (!PopBegin(dc, wpx, hpx, dpi)) return;
     g_rt->Clear(Col(C_BG));
     for (int g = 0; g < AP_GROUPS; g++) LegendFrame(kApBox[g].x, kApBox[g].y, kApBox[g].w, kApBox[g].h, kApBox[g].legend);
-    ApOpt o[16]; const int n = ApOptions(o);
+    ApOpt o[24]; const int n = ApOptions(o);
     for (int i = 0; i < n; i++) {
         const ApOpt& p = o[i]; const wchar_t* label = kApLabel[p.group][p.value];
         const bool on = a.value[p.group] == p.value, hot = a.hot == p.group * 16 + p.value;
@@ -957,6 +971,6 @@ void AppearancePaint(HDC dc, int wpx, int hpx, float dpi, const Appearance& a)
         Smooth(false);
         Text(F_TEXT, p.x + 30, p.y + p.h / 2, label, on ? C_TEXT : C_TEXT2);
     }
-    Text(F_SMALL, 193, 216, L"Changes apply at once", C_MUTED); Text(F_SMALL, 193, 232, L"and are saved.", C_MUTED);
+    Text(F_SMALL, 14, 290, L"Changes apply at once", C_MUTED); Text(F_SMALL, 14, 306, L"and are saved.", C_MUTED);
     PopEnd();
 }

@@ -22,6 +22,7 @@ Pulse written again from nothing: a C++ program on Windows alone, with no librar
 
 ### Added
 - **Reading a past second**: with the mouse on a graph, a line on all five marks that second, with its values and how long ago it was.
+- **How long the graphs show** is a setting: the last minute, 5 minutes, 15 minutes or an hour. On the longer scales a point is the highest value of 5, 15 or 60 seconds, so a spike stays as high as it was; changing scale shows at once all the past there is, up to an hour. The *Appearance* window is now *Settings*.
 - **A NAS, for who has one**: a box under the drives, framed like *Top CPU*, that says whether it is on and how full it is, with a button that turns it on (Wake-on-LAN, repeated while waiting) and off (Windows' own ssh, after asking). Set up by hand in the settings file; nothing of it exists until then.
 - **A changed display driver** no longer takes Pulse down: Windows says that a display adapter went or came, the NVIDIA library is left alone from that moment, and Pulse starts again by itself five seconds later.
 - **Nothing is drawn when nobody can see it**: hidden in the tray, with the session locked or the display off, Pulse goes on reading.

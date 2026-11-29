@@ -149,7 +149,7 @@ bool MenuIsOpen() { return g_menuWnd != nullptr; }
 // ---- la finestra Aspetto: una finestra vera, con la barra del titolo di Windows; dentro, le scelte disegnate da Pulse. Un clic
 // su una scelta la manda al pannello, che la applica e la salva; da lì si rilegge che cosa è in uso ----
 static int g_apHot = -1; static bool g_apTracking;
-static const int kApCommand[AP_GROUPS] = { ID_ACCENT, ID_DARK, ID_OPACITY, ID_DENSITY };
+static const int kApCommand[AP_GROUPS] = { ID_ACCENT, ID_DARK, ID_OPACITY, ID_DENSITY, ID_SCALE };
 static int ApUnder(HWND hwnd, LPARAM lp)
 {
     const float sc = 96.f / GetDpiForWindow(hwnd); return AppearanceAt(GET_X_LPARAM(lp) * sc, GET_Y_LPARAM(lp) * sc);
@@ -196,7 +196,7 @@ void AppearanceOpen()
     if (g_apWnd) { SetForegroundWindow(g_apWnd); return; }
     const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, ex = WS_EX_TOPMOST;
     RECT pr; GetWindowRect(g_panel, &pr); POINT c = { (pr.left + pr.right) / 2, (pr.top + pr.bottom) / 2 }; const RECT work = WorkAt(c);
-    HWND w = CreateWindowExW(ex, L"Pulse2Appearance", L"Appearance \x00B7 Pulse 2", style, work.left, work.top, 200, 200, nullptr, nullptr, g_inst, nullptr);
+    HWND w = CreateWindowExW(ex, L"Pulse2Appearance", L"Settings \x00B7 Pulse", style, work.left, work.top, 200, 200, nullptr, nullptr, g_inst, nullptr);
     if (!w) return;
     const UINT dpi = GetDpiForWindow(w); float fw = 0, fh = 0; AppearanceSize(fw, fh);
     RECT rc = { 0, 0, (int)ceilf(fw * dpi / 96), (int)ceilf(fh * dpi / 96) }; AdjustWindowRectExForDpi(&rc, style, FALSE, ex, dpi);

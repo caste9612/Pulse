@@ -99,8 +99,9 @@ static int Px(HWND hwnd, float units) { return (int)(units * Scale(hwnd) + .5f);
 // ---- impostazioni: poche righe chiave=valore ----
 // tema: 0 scuro, 1 chiaro, 2 come Windows; accento: 0..3 quelli di Reticle, 4 quello di Windows; trasparenza: 0 nessuna, 1 bassa,
 // 2 alta; densità: 0 compatta, 1 comoda
-struct Settings { bool have; int left, top, width; bool visible, topmost; int theme, accent, opacity, density; };
-static Settings g_set = { false, 0, 0, PANEL_W, true, true, 0, 0, 0, 0 };
+// scala dei grafici: 0 l'ultimo minuto, 1 cinque minuti, 2 quindici, 3 un'ora
+struct Settings { bool have; int left, top, width; bool visible, topmost; int theme, accent, opacity, density, scale; };
+static Settings g_set = { false, 0, 0, PANEL_W, true, true, 0, 0, 0, 0, 0 };
 
 static bool SettingsPath(wchar_t* path, bool create)
 {
@@ -189,13 +190,14 @@ static void SettingsLoad()
         else if (!lstrcmpA(key, "width")) g_set.width = v; else if (!lstrcmpA(key, "visible")) g_set.visible = v != 0;
         else if (!lstrcmpA(key, "topmost")) g_set.topmost = v != 0; else if (!lstrcmpA(key, "theme")) g_set.theme = v;
         else if (!lstrcmpA(key, "accent")) g_set.accent = v; else if (!lstrcmpA(key, "opacity")) g_set.opacity = v;
-        else if (!lstrcmpA(key, "density")) g_set.density = v;
+        else if (!lstrcmpA(key, "density")) g_set.density = v; else if (!lstrcmpA(key, "scale")) g_set.scale = v;
     }
     if (g_set.width < 300 || g_set.width > 1600) g_set.width = PANEL_W;
     if (g_set.theme < 0 || g_set.theme > 2) g_set.theme = 0;
     if (g_set.accent < 0 || g_set.accent >= NACCENT) g_set.accent = 0;
     if (g_set.opacity < 0 || g_set.opacity > 2) g_set.opacity = 0;
     if (g_set.density < 0 || g_set.density > 1) g_set.density = 0;
+    if (g_set.scale < 0 || g_set.scale > 3) g_set.scale = 0;
 }
 static void SettingsSave()
 {
@@ -206,8 +208,8 @@ static void SettingsSave()
     if (was != INVALID_HANDLE_VALUE) { ReadFile(was, old, sizeof(old) - 1, &got, nullptr); CloseHandle(was); }
     old[got] = 0;
     RECT rc; GetWindowRect(g_hwnd, &rc); g_set.left = rc.left; g_set.top = rc.top;
-    int n = wsprintfA(buf, "left=%d\ntop=%d\nwidth=%d\nvisible=%d\ntopmost=%d\ntheme=%d\naccent=%d\nopacity=%d\ndensity=%d\n",
-                      g_set.left, g_set.top, g_set.width, g_set.visible, g_set.topmost, g_set.theme, g_set.accent, g_set.opacity, g_set.density);
+    int n = wsprintfA(buf, "left=%d\ntop=%d\nwidth=%d\nvisible=%d\ntopmost=%d\ntheme=%d\naccent=%d\nopacity=%d\ndensity=%d\nscale=%d\n",
+                      g_set.left, g_set.top, g_set.width, g_set.visible, g_set.topmost, g_set.theme, g_set.accent, g_set.opacity, g_set.density, g_set.scale);
     for (const char* p = old; *p;) {
         const char* line = p; while (*p && *p != '\n') p++;
         int len = (int)(p - line); if (*p) p++;
@@ -520,7 +522,7 @@ static void ApplyDensity()
 }
 void AppearanceGet(Appearance& a)
 {
-    a.value[AP_ACCENT] = g_set.accent; a.value[AP_THEME] = g_set.theme; a.value[AP_OPACITY] = g_set.opacity; a.value[AP_DENSITY] = g_set.density; a.hot = -1;
+    a.value[AP_ACCENT] = g_set.accent; a.value[AP_THEME] = g_set.theme; a.value[AP_OPACITY] = g_set.opacity; a.value[AP_DENSITY] = g_set.density; a.value[AP_SCALE] = g_set.scale; a.hot = -1;
     for (int i = 0; i < NACCENT - 1; i++) a.swatch[i] = kAccent[i][0];
     a.swatch[NACCENT - 1] = WindowsAccent();
 }
@@ -622,7 +624,7 @@ static void TrayMenu(HWND hwnd, int x, int y)
     m.add(MI_ITEM, ID_SHOW, IsWindowVisible(hwnd) ? L"Hide" : L"Show").add(MI_SEP);
     m.add(MI_HEAD, 0, L"THEME").add(MI_ITEM, ID_DARK, L"Dark", g_set.theme == 0).add(MI_ITEM, ID_LIGHT, L"Light", g_set.theme == 1);
     m.add(MI_ITEM, ID_FOLLOW, L"Follow Windows", g_set.theme == 2).add(MI_SEP);
-    m.add(MI_ITEM, ID_APPEARANCE, L"Appearance...");
+    m.add(MI_ITEM, ID_APPEARANCE, L"Settings...");
     m.add(MI_ITEM, ID_TOPMOST, L"Always on top", g_set.topmost).add(MI_ITEM, ID_AUTOSTART, L"Start with Windows", Autostart()).add(MI_SEP);
     if (g_state.nas) {                                                               // il NAS anche da qui: serve col pannello nascosto
         const int st = g_state.nasState; Sb t;
@@ -656,6 +658,8 @@ static void Command(HWND hwnd, int id)
         else if (id >= ID_ACCENT && id < ID_ACCENT + NACCENT) { g_set.accent = id - ID_ACCENT; ApplyAccent(); SettingsSave(); }
         else if (id >= ID_OPACITY && id < ID_OPACITY + 3) { g_set.opacity = id - ID_OPACITY; ApplyOpacity(hwnd); SettingsSave(); }
         else if (id >= ID_DENSITY && id < ID_DENSITY + 2) { g_set.density = id - ID_DENSITY; ApplyDensity(); SettingsSave(); }
+        // la scala dei grafici: i punti si rifanno subito dai secondi dell'ultima ora, e col righello cambiano le parti fisse
+        else if (id >= ID_SCALE && id < ID_SCALE + 4) { g_set.scale = id - ID_SCALE; MetricsSetScale(g_state, g_set.scale); InvalidateRect(hwnd, nullptr, FALSE); SettingsSave(); }
     }
 }
 static void Button(HWND hwnd, int k)
@@ -883,7 +887,9 @@ static int Shot(const wchar_t* arg)
         g_state.nasWaitSec = g_demoNas == NAS_STARTING ? 42 : g_demoNas == NAS_STOPPING ? 12 : 0;
         if (g_demoNas == NAS_STOP_FAILED) lstrcpyW(g_state.nasWhy, L"sudo: a password is required");
         if (g_demoNas == NAS_ONLINE) { g_state.nasFreeGb = 2150; g_state.nasTotalGb = 7450; } }
-    int w = (int)(g_set.width * g_shotDpi / 96.f + .5f), h = (int)(PanelHeight(g_state) * g_shotDpi / 96.f + .5f);
+    const bool settings = Find(g_cmd, L"--demo-settings") != nullptr;                // la finestra delle impostazioni al posto del pannello
+    float sw = 0, sh = 0; if (settings) AppearanceSize(sw, sh);
+    int w = (int)((settings ? sw : (float)g_set.width) * g_shotDpi / 96.f + .5f), h = (int)((settings ? sh : PanelHeight(g_state)) * g_shotDpi / 96.f + .5f);
     BITMAPINFO bi = {}; bi.bmiHeader.biSize = sizeof(bi.bmiHeader); bi.bmiHeader.biWidth = w; bi.bmiHeader.biHeight = -h; bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32;
     void* bits = nullptr; HDC dc = CreateCompatibleDC(nullptr); HBITMAP bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
     if (!bmp) return 2;
@@ -891,7 +897,9 @@ static int Shot(const wchar_t* arg)
     Ui ui = { -1, true, 0, false, -1 };
     if (g_demoUi) { ui.hot = BTN_FIT; ui.hotRegion = RG_TOPCPU + 1; ui.picker = true; ui.hotArrow = 1; }
     if (g_shotAgo >= 0 && g_shotAgo < HIST) ui.cross = HIST - g_shotAgo;
-    bool ok = DrawToDc(dc, w, h, (float)g_shotDpi, g_state, ui);
+    bool ok = true;
+    if (settings) { Appearance a; AppearanceGet(a); AppearancePaint(dc, w, h, (float)g_shotDpi, a); }
+    else ok = DrawToDc(dc, w, h, (float)g_shotDpi, g_state, ui);
     GdiFlush();
     if (!ok) return 3;
     BITMAPFILEHEADER fh = {}; DWORD size = (DWORD)w * h * 4;
@@ -981,7 +989,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int)
     if (const wchar_t* p = Find(cmd, L"--accent")) { g_set.accent = ReadInt(p); if (g_set.accent < 0 || g_set.accent >= NACCENT) g_set.accent = 0; }
     if (const wchar_t* p = Find(cmd, L"--opacity")) { g_set.opacity = ReadInt(p); if (g_set.opacity < 0 || g_set.opacity > 2) g_set.opacity = 0; }
     if (const wchar_t* p = Find(cmd, L"--density")) g_set.density = ReadInt(p) == 1;
-    ApplyTheme(); ApplyAccent(); DrawSetDensity(g_set.density);
+    if (const wchar_t* p = Find(cmd, L"--scale")) { g_set.scale = ReadInt(p); if (g_set.scale < 0 || g_set.scale > 3) g_set.scale = 0; }
+    ApplyTheme(); ApplyAccent(); DrawSetDensity(g_set.density); MetricsSetScale(g_state, g_set.scale);
     if (const wchar_t* p = Find(cmd, L"--shot")) return Shot(p);
     if (const wchar_t* p = Find(cmd, L"--dump")) return Dump(p);
 

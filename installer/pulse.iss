@@ -5,7 +5,10 @@
 ; Same AppId as Pulse 1.x: this Setup updates an installed 1.x in place (its files, tasks and autostart are taken away below)
 
 #define MyAppName "Pulse"
+; the release workflow rewrites the next line; /DMyAppVersion=... on the command line wins, for builds made by hand
+#ifndef MyAppVersion
 #define MyAppVersion "2.0.0"
+#endif
 #define MyAppPublisher "Pulse Contributors"
 #define MyAppExeName "Pulse2.exe"
 #define MySensorsExe "sensors\Pulse2.Sensors.exe"

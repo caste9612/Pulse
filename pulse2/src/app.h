@@ -64,6 +64,11 @@ struct State {
 // letture veloci, a ogni secondo, sul thread della finestra (metrics.cpp)
 void MetricsInit(State& s);
 void MetricsTick(State& s);
+// La scala dei grafici: 0 l'ultimo minuto, 1 cinque minuti, 2 quindici, 3 un'ora. I punti sono sempre 60: sul minuto un punto è un
+// secondo, sulle altre scale è il valore più alto di 5, 15 o 60 secondi
+void MetricsSetScale(State& s, int scale);
+int GraphScale();
+int GraphStepSeconds();                 // quanti secondi fa un punto
 // letture lente, su un thread a parte: GPU e rete ogni 2 s, programmi ogni 5 s, dischi ogni 30 s (slow.cpp)
 void SlowStart();
 void SlowStop();
@@ -212,8 +217,9 @@ enum { WM_TRAY = WM_APP + 1, WM_MENU_CLOSED, WM_GPU_CHANGED };                  
 enum { ID_SHOW = 1, ID_DARK, ID_LIGHT, ID_FOLLOW, ID_TOPMOST, ID_AUTOSTART, ID_EXIT, ID_APPEARANCE,
        ID_CORNER = 10,                                                               // + 0..3: alto sx, alto dx, basso sx, basso dx
        ID_P_OPEN = 20, ID_P_PROPS, ID_P_END, ID_P_SEARCH,                            // il menu di un programma di Top CPU o Top RAM
-       ID_ACCENT = 30, ID_OPACITY = 40, ID_DENSITY = 50,                             // + la scelta, dalla finestra Aspetto
-       ID_NAS_ON = 60, ID_NAS_OFF };
+       ID_ACCENT = 30, ID_OPACITY = 40, ID_DENSITY = 50,                             // + la scelta, dalla finestra delle impostazioni
+       ID_NAS_ON = 60, ID_NAS_OFF,
+       ID_SCALE = 70 };                                                              // + la scala dei grafici, dalla stessa finestra
 enum { MI_ITEM, MI_SEP, MI_HEAD };                                                   // una voce, una riga di separazione, un titolo che non si sceglie
 struct MenuItem { int kind, id; bool checked; wchar_t text[40]; };
 struct Menu {
@@ -238,7 +244,7 @@ bool MenuIsOpen();
 void PopupsRedraw();                                                                 // il tema è cambiato
 
 // ---- la finestra Aspetto: accento, tema, trasparenza e densità. Ogni scelta vale subito e resta salvata ----
-enum { AP_ACCENT, AP_THEME, AP_OPACITY, AP_DENSITY, AP_GROUPS };
+enum { AP_ACCENT, AP_THEME, AP_OPACITY, AP_DENSITY, AP_SCALE, AP_GROUPS };
 enum { NACCENT = 5 };                                                                // verde, ambra, ciano, lime (quelli di Reticle), e il colore di Windows
 struct Appearance { int value[AP_GROUPS]; int hot; unsigned swatch[NACCENT]; };      // hot: gruppo * 16 + scelta sotto il mouse, -1 nessuna
 void AppearanceGet(Appearance& a);                                                   // le scelte in uso (main.cpp)
