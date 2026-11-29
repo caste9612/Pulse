@@ -164,6 +164,11 @@ A manual run does the same without the release, leaving the two files as artifac
   elevated at once, and CPU temperature and power were in the panel.
 - **The release workflow, run by hand on GitHub the same day**: every step passed, and it left the installer (4 MB)
   and the portable zip (2.5 MB) as artifacts, with the version of the run in the exe; no release, as meant.
-- **Not yet run: the update in place of a Pulse 1.x with its tasks** (the one above started from an uninstalled 1.x),
-  the update of a 2.0 by a newer one, the uninstaller of a real install, the PawnIO download (the driver was already
-  there), and the workflow on a tag, with its draft release.
+- **The update of a 2.0 by a newer one, the same day**: a 2.0.0-pre6 run by hand over the installed 2.0.0-pre1, with
+  the panel open and the helper running. Looked at afterwards: the new version in Windows' list with the same options,
+  the new exe in the folder, the settings file with every line it had (those of the NAS too) and the new ones, the
+  task still pointing into the folder; the panel launched at the end asked for the task three seconds later and a new
+  helper was running elevated.
+- **Not yet run: the update in place of a Pulse 1.x with its tasks** (the first install above started from an
+  uninstalled 1.x), the uninstaller of a real install, the PawnIO download (the driver was already there), and the
+  workflow on a tag, with its draft release.
